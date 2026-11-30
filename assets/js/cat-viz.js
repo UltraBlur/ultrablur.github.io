@@ -17,7 +17,7 @@
       channelR: 'ρ(λ) 长波 / L', channelG: 'γ(λ) 中波 / M', channelB: 'β(λ) 短波 / S',
       peak: '峰值', lowest: '最低', noNeg: '无负瓣', at: '于',
       dTitle: '适应度 D 随适应场亮度 L_A 变化', laLabel: '适应场亮度 L_A', surround: '环绕 F',
-      meanSurround: '平均 (1.0)', dimSurround: '昏暗 (0.9)', darkSurround: '黑暗 (0.8)',
+      meanSurround: 'Average (1.0)', dimSurround: 'Dim (0.9)', darkSurround: 'Dark (0.8)',
       camF1: 'CIECAM02 F=1.0', camF09: 'F=0.9', camF08: 'F=0.8', cmcName: 'CMCCAT2000',
       singleShort: '单步', zhaiShort: 'Zhai 2018',
       laReadout: 'CIECAM02 D', cmcReadout: 'CMCCAT2000 D',

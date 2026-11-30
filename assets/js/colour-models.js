@@ -166,6 +166,137 @@
     return [X / Lw, Y / Lw, Z / Lw];
   }
 
+  /* ---------- CIE 1976 UCS 色度 + 线性亮度 Y ----------
+
+     u′, v′ 是 CIE 1976 UCS 的色度（与 CIE 1960 UCS 的 u, v 差一个撇号），
+     加上线性亮度 Y。与 CIE Luv 的区别：这里不做参考白适应、不取对数，
+     所以是「二维色度 + 高度」的直观高度场。公式与 colour-science 的
+     XYZ_to_UCS / UCS_to_uv 一致。 */
+  function uvy(xyz) {
+    var d = xyz[0] + 15 * xyz[1] + 3 * xyz[2];
+    if (!(d > 1e-9)) return null; // 黑点色度未定义，由几何层的奇异点闭包处理
+    return [4 * xyz[0] / d, xyz[1], 9 * xyz[1] / d];
+  }
+
+  function uvyToXyz(v) {
+    var up = v[0], Y = v[1], vp = v[2];
+    if (!(Math.abs(vp) > 1e-12)) return [0, 0, 0];
+    var X = 9 * Y * up / (4 * vp);
+    var Z = Y * (12 - 3 * up - 20 * vp) / (4 * vp);
+    return [X, Y, Z];
+  }
+
+  /* ---------- sUCS（Simple Uniform Colour Space，Li & Luo 2024） ----------
+
+     对齐 colour-science 的 colour.models.XYZ_to_sUCS（Optics Express 32(3), 2024）。
+     输入按 D65 适应、白点 Y = 1 的 XYZ；固定 D65 矩阵，不随各显示空间白点变化
+     （与 IPT / Oklab 同一约定）。0.43 幂与对数彩度压缩都保留符号，
+     越界负响应不会变成 NaN。 */
+  var SUCS_XYZ_LMS = [0.4002, 0.7075, -0.0807,
+                      -0.2280, 1.1500, 0.0612,
+                      0.0000, 0.0000, 0.9184];
+  var SUCS_LMS_IAB = [200 / 3.05, 100 / 3.05, 5 / 3.05,
+                      430, -470, 40,
+                      49, 49, -98];
+
+  function sucs(xyz) {
+    var lms = mulv(SUCS_XYZ_LMS, xyz);
+    var iab = mulv(SUCS_LMS_IAB, [
+      signPow(lms[0], 0.43),
+      signPow(lms[1], 0.43),
+      signPow(lms[2], 0.43)
+    ]);
+    var cp = Math.hypot(iab[1], iab[2]);
+    var c = Math.log(1 + 0.0447 * cp) / 0.0252;
+    var f = cp > 0 ? c / cp : 0;
+    return [iab[1] * f, iab[0], iab[2] * f]; // [a, I, b]
+  }
+
+  var SUCS_XYZ_LMS_INV = inv(SUCS_XYZ_LMS);
+  var SUCS_LMS_IAB_INV = inv(SUCS_LMS_IAB);
+
+  function sucsToXyz(v) {
+    var a = v[0], I = v[1], b = v[2];
+    var c = Math.hypot(a, b);
+    var cp = c > 0 ? Math.expm1(0.0252 * c) / 0.0447 : 0;
+    var f = c > 0 ? cp / c : 0;
+    var lms = mulv(SUCS_LMS_IAB_INV, [I, a * f, b * f]);
+    return mulv(SUCS_XYZ_LMS_INV, [
+      signPow(lms[0], 1 / 0.43),
+      signPow(lms[1], 1 / 0.43),
+      signPow(lms[2], 1 / 0.43)
+    ]);
+  }
+
+  /* ---------- YCbCr（Display Referred） ----------
+
+     709：BT.709 / sRGB 原色 → 参考显示 EOTF BT.1886（L_B = 0，γ = 2.4）的逆编码，
+          再走 BT.709 矩阵。不是 BT.709 的场景 OETF（那一支带线性段，色体上会折）。
+     2020：BT.2020 原色 × L_w → 绝对亮度，ST 2084 PQ 逆编码，再走 BT.2020 NCL 矩阵，
+          与 ICtCp (PQ) 同口径、共用 vol-lum。
+     两者都逐通道保留符号：宽色域映到较窄编码空间时负值继续存在，不截成 0，
+     色体才闭合、也才能看出越界多少。 */
+  var BT709_RGB_XYZ = [0.412390799266, 0.357584339384, 0.180480788402,
+                       0.212639005872, 0.715168678768, 0.072192315361,
+                       0.019330818716, 0.119194779795, 0.950532152250];
+  var BT709_XYZ_RGB = inv(BT709_RGB_XYZ);
+
+  function ycbcrEncode(rgb, kr, kb) {
+    var kg = 1 - kr - kb;
+    var y = kr * rgb[0] + kg * rgb[1] + kb * rgb[2];
+    return [y, (rgb[2] - y) / (2 * (1 - kb)), (rgb[0] - y) / (2 * (1 - kr))];
+  }
+
+  function ycbcrDecode(value, kr, kb) {
+    var y = value[0], cb = value[1], cr = value[2];
+    var red = y + 2 * (1 - kr) * cr;
+    var blue = y + 2 * (1 - kb) * cb;
+    return [red, (y - kr * red - kb * blue) / (1 - kr - kb), blue];
+  }
+
+  function ycbcr709(xyz) {
+    var rgb = mulv(BT709_XYZ_RGB, xyz).map(function (v) { return signPow(v, 1 / 2.4); });
+    var v = ycbcrEncode(rgb, 0.2126, 0.0722);
+    return [v[1], v[0], v[2]]; // [Cb, Y', Cr]
+  }
+
+  function ycbcr709ToXyz(value) {
+    var rgb = ycbcrDecode([value[1], value[0], value[2]], 0.2126, 0.0722)
+      .map(function (v) { return signPow(v, 2.4); });
+    return mulv(BT709_RGB_XYZ, rgb);
+  }
+
+  /* PQ 的保号包装：|L| 归一 10 000 cd/m² 后编码，符号留在外面 */
+  function pqSigned(L) {
+    var a = pq(Math.abs(L) / 10000);
+    return L < 0 ? -a : a;
+  }
+
+  function pqSignedInv(v, Lw) {
+    var a = Math.abs(v);
+    if (!(a > 0)) return 0;
+    var p = Math.pow(a, 1 / M2);
+    var q = Math.max(p - C1, 0) / (C2 - C3 * p);
+    var L = Math.pow(q, 1 / M1) * 10000;
+    return (v < 0 ? -L : L) / Lw;
+  }
+
+  function ycbcr2020(xyz, Lw) {
+    Lw = Lw || 100;
+    var lin = mulv(BT2020_INV, [xyz[0] * Lw, xyz[1] * Lw, xyz[2] * Lw]);
+    var enc = lin.map(pqSigned);
+    var v = ycbcrEncode(enc, 0.2627, 0.0593);
+    return [v[1], v[0], v[2]]; // [Cb, Y', Cr]
+  }
+
+  function ycbcr2020ToXyz(value, Lw) {
+    Lw = Lw || 100;
+    var enc = ycbcrDecode([value[1], value[0], value[2]], 0.2627, 0.0593);
+    /* pqSignedInv 回的是相对亮度（已除 L_w），所以矩阵直接得到相对 XYZ */
+    var rel = enc.map(function (v) { return pqSignedInv(v, Lw); });
+    return mulv(BT2020, rel);
+  }
+
   /* ---------- 显示编码（逆 EOTF，把亮度映射成码值） ---------- */
 
   function encodeSrgb(v) {
@@ -772,6 +903,14 @@
     encodeGamma: encodeGamma,
     encodePq: encodePq,
     ictcp: ictcp,
+    uvy: uvy,
+    uvyToXyz: uvyToXyz,
+    sucs: sucs,
+    sucsToXyz: sucsToXyz,
+    ycbcr709: ycbcr709,
+    ycbcr709ToXyz: ycbcr709ToXyz,
+    ycbcr2020: ycbcr2020,
+    ycbcr2020ToXyz: ycbcr2020ToXyz,
     jzazbz: jzazbz,
     oklab: oklab,
     ipt: ipt,

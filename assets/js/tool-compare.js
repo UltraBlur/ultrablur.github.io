@@ -1,5 +1,5 @@
 /* 色域比对：两个空间的 xy 色域多边形、白点与面积；可叠 Pointer's Gamut。
-   A / B 都可以选「自定义 Gamut」：原色 + 白点由用户输入，色域取原色凸包。 */
+   A / B 都可以选「自定义色域」：原色 + 白点由用户输入，色域取原色凸包。 */
 (function () {
   'use strict';
   var host = document.querySelector('[data-compare]');
@@ -11,7 +11,7 @@
   var isEn = cfg.lang === 'en';
   var CG = window.CustomGamut || null;
   var CUSTOM_SLUG = 'custom';
-  var CUSTOM_TITLE = isEn ? 'Custom gamut' : '自定义 Gamut';
+  var CUSTOM_TITLE = isEn ? 'Custom gamut' : '自定义色域';
   var PTR = cfg.pointer && cfg.pointer.hull && cfg.pointer.hull.length > 2 ? cfg.pointer : null;
   var COL_A = '#1f5f8b';
   var COL_B = '#b06a00';
@@ -72,7 +72,7 @@
     group.label = isEn ? 'Custom' : '自定义';
     var o = document.createElement('option');
     o.value = CUSTOM_SLUG;
-    o.textContent = isEn ? 'Custom gamut…' : '自定义 Gamut…';
+    o.textContent = isEn ? 'Custom gamut…' : '自定义色域…';
     group.appendChild(o);
     sel.appendChild(group);
   }
@@ -110,7 +110,7 @@
   selB.value = q.b;
   if (chkPtr) chkPtr.checked = q.ptr;
 
-  /* ---------- 自定义 Gamut 定义 ---------- */
+  /* ---------- 自定义色域定义 ---------- */
 
   function customActive() {
     return !!CG && (selA.value === CUSTOM_SLUG || selB.value === CUSTOM_SLUG);
@@ -154,7 +154,7 @@
 
   /* 读面板并校验；返回 { primaries, white, hull, area, inside } 或 { error } */
   function readCustom() {
-    if (!CG || !customRows) return { error: isEn ? 'Custom gamut unavailable' : '自定义 Gamut 不可用' };
+    if (!CG || !customRows) return { error: isEn ? 'Custom gamut unavailable' : '自定义色域不可用' };
     var rows = customRows.querySelectorAll('.c-cmp-custom-pri');
     var primaries = [];
     for (var i = 0; i < rows.length; i++) {
@@ -181,7 +181,7 @@
     var hull = CG.convexHull(primaries);
     var area = hull.length >= 3 ? polyArea(hull) : 0;
     if (!(area > 1e-10)) {
-      return { error: isEn ? 'Primaries are collinear or coincident; no gamut' : '基色共线或重合，无法构成色域' };
+      return { error: isEn ? 'Primaries are collinear or coincident; no gamut' : '原色共线或重合，无法构成色域' };
     }
     return {
       primaries: primaries,
@@ -195,7 +195,7 @@
   function statusFor(r) {
     if (!customStatus) return;
     var parts = [];
-    parts.push(isEn ? r.primaries.length + ' primaries' : r.primaries.length + ' 基色');
+    parts.push(isEn ? r.primaries.length + ' primaries' : r.primaries.length + ' 原色');
     if (r.hull.length !== r.primaries.length) {
       parts.push(isEn ? r.hull.length + ' on hull' : '边界 ' + r.hull.length + ' 顶点');
     }
@@ -335,8 +335,8 @@
   function header(showPtr) {
     thead.innerHTML = '';
     var ths = [isEn ? 'Space' : '空间', isEn ? 'Area in xy' : 'xy 面积', isEn ? 'White' : '白点'];
-    if (showPtr) ths.push(isEn ? 'Pointer coverage' : '覆盖 Pointer');
-    ths.push(isEn ? 'Overlap' : '交叠');
+    if (showPtr) ths.push(isEn ? 'Pointer coverage' : 'Pointer 覆盖率');
+    ths.push(isEn ? 'Overlap' : '交集');
     ths.forEach(function (text) {
       var th = document.createElement('th');
       th.textContent = text;
@@ -422,7 +422,7 @@
         var sub = document.createElement('span');
         sub.className = 'c-cmp-sub';
         sub.textContent = (isEn ? pair[0].points.length + ' primaries, custom input'
-          : pair[0].points.length + ' 基色，自定义输入');
+          : pair[0].points.length + ' 原色，自定义输入');
         nameTd.appendChild(sub);
       }
       cell(tr, pct(polyArea(pair[0].primaries)));
@@ -569,7 +569,7 @@
     var to = C.el('tspan', { fill: '#333' });
     to.textContent = isEn ? 'Overlap' : '交集';
     foot.appendChild(to);
-    foot.appendChild(document.createTextNode(isEn ? ' dotted' : ' 点线'));
+    foot.appendChild(document.createTextNode(isEn ? ' dotted' : ' 虚线'));
     clone.appendChild(foot);
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
   }

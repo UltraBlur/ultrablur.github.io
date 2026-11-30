@@ -284,8 +284,8 @@
       group: display-tf
       transfer: BT.1886（显示参考 EOTF，γ 2.4）
       transferEn: "BT.1886 (reference display EOTF, γ 2.4)"
-    - title: "纯幂函数 Gamma"
-      titleEn: "Pure power-law gamma"
+    - title: "纯幂函数 γ"
+      titleEn: "Pure power γ"
       slug: tf-power
       group: display-tf
       transfer: γ = 1.8 / 2.2 / 2.35 / 2.4 / 2.6 / 2.8 等具名幂次（无线性段）

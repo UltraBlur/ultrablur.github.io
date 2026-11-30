@@ -5,8 +5,11 @@
    4. 文案里的 γ 清单与页面下拉的 γ 选项同源。
    运行：node tests/eotf-options.test.mjs */
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+
+const require = createRequire(import.meta.url);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
@@ -187,6 +190,25 @@ ok('索引页 γ 清单 ⊆ 下拉 γ 选项',
   proseNums.every((n) => optionGammaVals.some((g) => Math.abs(g - n) < 0.0005)),
   `文案 ${proseNums.join(',')} vs 下拉 ${optionGammaVals.join(',')}`);
 ok('中英文案一致地提到 2.8', /2\.8/.test(transferZh) && /2\.8/.test(transferEn));
+
+/* ---------- 6. 工具侧纯幂清单与 /colour/tf-power/ 对齐 ---------- */
+const codec = require(path.join(root, 'assets/js/lib/colour-codec.js'));
+const codecGammas = codec.buildTransfers([], {}).filter((t) => typeof t.gamma === 'number');
+const expectedGammas = ordered.slice();
+ok('colour-codec 纯幂数量与 tf-power 一致',
+  codecGammas.length === expectedGammas.length,
+  `${codecGammas.length} vs ${expectedGammas.length}`);
+ok('colour-codec 纯幂数值与顺序与 tf-power 完全一致',
+  codecGammas.length === expectedGammas.length
+    && codecGammas.every((t, i) => Math.abs(t.gamma - expectedGammas[i]) < 1e-12),
+  codecGammas.map((t) => `${t.id}=${t.gamma}`).join(', '));
+
+const tfToolSrc = read('assets/js/tool-transfer.js');
+const tfToolIds = [...tfToolSrc.matchAll(/\{\s*id:\s*'(g\d+)'/g)].map((m) => m[1]);
+const codecIds = codecGammas.map((t) => t.id);
+ok('tool-transfer.js 纯幂 id 与顺序与 colour-codec 一致',
+  tfToolIds.length === codecIds.length && tfToolIds.every((id, i) => id === codecIds[i]),
+  `${tfToolIds.join(',')} vs ${codecIds.join(',')}`);
 
 if (fails.length) {
   console.error(`✗ eotf-options：${fails.length} 条失败`);

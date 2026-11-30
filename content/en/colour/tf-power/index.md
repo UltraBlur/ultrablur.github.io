@@ -1,5 +1,5 @@
 +++
-title = "Pure power-law gamma"
+title = "Pure power γ"
 type = "colour"
 variant = "en"
 ref = "tf-power"

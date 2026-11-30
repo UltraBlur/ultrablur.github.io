@@ -32,8 +32,8 @@
     kwDocs: 'documents', showAll: 'Show all', filterBy: 'Filter',
   } : {
     state: { active: '现行', stabilized: '稳定版', withdrawn: '已撤销' },
-    newer: '官网有新版', mirrored: '已镜像', notMirrored: '未镜像',
-    open: '在官网打开 ↗', detail: '详情', versions: '个版本',
+    newer: '官方有新版', mirrored: '已镜像', notMirrored: '未镜像',
+    open: '在官方页打开 ↗', detail: '详情', versions: '个版本',
     results: '条结果', found: '找到', noResults: '没有匹配结果',
     noResultsHint: '试试编号（如 2110-10）或关键词（如 HDR、DCP、IMF）。',
     idleTitle: '检索 SMPTE 文档库',
@@ -44,9 +44,9 @@
     browse: '目录', about: '说明', search: '检索',
     allStates: '全部状态', sort: '排序', relevance: '相关度', newest: '最新', designation: '编号',
     scope: 'Scope', outline: '条款大纲', definitions: '术语定义', refs: '引用', citedBy: '被引用于',
-    official: '官网条目', family: '全部版本', copy: '复制引用', copied: '引用已复制',
+    official: '官方条目', family: '全部版本', copy: '复制引用', copied: '引用已复制',
     loading: '载入中…', page: '页',
-    source: '来源', snapshot: '官网快照', built: '索引构建',
+    source: '来源', snapshot: '官方快照', built: '索引构建',
     localNote: '本地镜像仅用于抽取元数据与摘要，本页不托管任何 PDF。',
     kwDocs: '份文档', showAll: '全部显示', filterBy: '筛选',
   };
@@ -305,7 +305,7 @@
       side.innerHTML = `
         <div class="sm-stat"><b>${fmt(meta.families || families.length)}</b><span>${EN ? 'documents' : '文档'}</span></div>
         <div class="sm-stat"><b>${fmt(meta.versions || 0)}</b><span>${EN ? 'versions' : '版本'}</span></div>
-        <div class="sm-stat"><b>${esc((meta.snapshot_date || '').slice(5))}</b><span>${EN ? 'snapshot' : '官网快照'}</span></div>`;
+        <div class="sm-stat"><b>${esc((meta.snapshot_date || '').slice(5))}</b><span>${EN ? 'snapshot' : '官方快照'}</span></div>`;
     }
   }
 
@@ -809,7 +809,7 @@
       [EN ? 'Keyword entries' : '关键词条', fmt(meta.keywords)],
       [EN ? 'OCR processed' : 'OCR 处理', fmt(meta.ocr || 0)],
       [EN ? 'Index scope' : '索引范围', EN ? 'Designation, title, scope, keywords' : '编号、标题、Scope、关键词'],
-      [EN ? 'Official snapshot' : '官网快照', esc(meta.snapshot_date || '')],
+      [EN ? 'Official snapshot' : '官方快照', esc(meta.snapshot_date || '')],
       [EN ? 'Index built' : '索引构建', esc(meta.built_at || '')],
       [EN ? 'Types' : '类型', Object.entries(meta.types || {}).map(([k, v]) => `${k} ${fmt(v)}`).join(' · ')],
       [EN ? 'States' : '状态', Object.entries(meta.states || {}).map(([k, v]) => `${T.state[k] || k} ${fmt(v)}`).join(' · ')],
@@ -818,7 +818,7 @@
       <h2>${EN ? 'About this index' : '关于这个索引'}</h2>
       <p>${EN
         ? 'This page indexes the public SMPTE Document Library. Every result links to the official version page on pub.smpte.org; no PDF is hosted or proxied here.'
-        : '本页索引 SMPTE 公开文档库（pub.smpte.org）。每条结果都指向官网对应的版本页；本站不托管、不代理任何 PDF。'}</p>
+        : '本页索引 SMPTE 公开文档库（pub.smpte.org）。每条结果都指向官方对应的版本页；本站不托管、不代理任何 PDF。'}</p>
       <table>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>
       <h2>${EN ? 'Document types' : '文档类型'}</h2>
       <p>${EN
@@ -835,9 +835,9 @@
       <table>${Object.entries(CAT).map(([k, v]) => `<tr><td><b>${esc(catLabel(k))}</b></td><td>${esc(catDesc(k))}</td></tr>`).join('')}</table>
       <h2>${EN ? 'How it is built' : '构建方式'}</h2>
       <ul>
-        <li>${EN ? 'Titles, states, versions and official URLs are crawled from pub.smpte.org and cached as a snapshot.' : '标题、状态、版本与官网链接来自 pub.smpte.org 的快照抓取；'}</li>
+        <li>${EN ? 'Titles, states, versions and official URLs are crawled from pub.smpte.org and cached as a snapshot.' : '标题、状态、版本与官方链接来自 pub.smpte.org 的快照抓取；'}</li>
         <li>${EN ? 'Pagefind indexes only designations, titles, scopes and keywords; document bodies are not included.' : 'Pagefind 只索引编号、标题、Scope 与关键词，不包含标准正文；'}</li>
-        <li>${EN ? 'Results open the official entry; local files never leave this machine.' : '结果跳转官网条目；本地文件不进入站点、不对外提供。'}</li>
+        <li>${EN ? 'Results open the official entry; local files never leave this machine.' : '结果跳转官方条目；本地文件不进入站点、不对外提供。'}</li>
       </ul>
       <p class="sm-note">${EN ? 'SMPTE, the SMPTE logo and document texts are property of the Society of Motion Picture and Television Engineers. This is an independent research index.' : 'SMPTE 名称、标识与文档正文归 Society of Motion Picture and Television Engineers 所有；本页是独立的研究性索引。'}</p>
       <p><a href="https://pub.smpte.org/doc/" target="_blank" rel="noopener">pub.smpte.org/doc/</a></p>

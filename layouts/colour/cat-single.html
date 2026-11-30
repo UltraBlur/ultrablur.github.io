@@ -82,7 +82,7 @@
         {{ partial "cat-walk.html" (dict "m" $d.matrix "mi" $d.matrixInv "src" $srcWhite "dst" $dstWhite "en" $en) }}
 
         {{ with (cond $en $d.dNoteEn $d.dNote) }}
-        <h2>{{ cond $en "Degree of chromatic adaptation" "色适应程度 D" }}</h2>
+        <h2>{{ cond $en "Degree of adaptation D" "适应度 D" }}</h2>
         <p>{{ . }}</p>
         {{ end }}
 

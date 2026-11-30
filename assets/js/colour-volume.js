@@ -88,6 +88,10 @@
     ipt: ['P', 'I', 'T'],
     xyz: ['X', 'Y', 'Z'],
     xyy: ['x', 'Y', 'y'],
+    uvy: ["u'", "Y", "v'"],
+    sucs: ['a', 'I', 'b'],
+    ycbcr709: ['Cb', "Y'", 'Cr'],
+    ycbcr2020: ['Cb', "Y'", 'Cr'],
     ictcp: ['Ct', 'I', 'Cp'],
     jzazbz: ['az', 'Jz', 'bz'],
     cam02: ["a'", "J'", "b'"],
@@ -1451,7 +1455,7 @@
     var v = parseFloat(rng.value);
     if (!isFinite(v)) { read.textContent = ''; return; }
     var lo = parseFloat(rng.min), hi = parseFloat(rng.max);
-    read.textContent = 'Y ' + v.toFixed(3) + T('　可行 ', '  of ') + lo.toFixed(3) + '–' + hi.toFixed(3);
+    read.textContent = 'Y ' + v.toFixed(3) + T('（范围 ', ' (range ') + lo.toFixed(3) + '–' + hi.toFixed(3) + T('）', ')');
   }
 
   /* 滑块范围 = 其余基色还能合出白点的区间；默认吸附到当前解上 */
@@ -1570,8 +1574,8 @@
   function customStatusText(prim, sp, mode, pin, extra) {
     var msg = prim.length + T(' 基色', ' primaries') + (extra || '');
     if (sp.negativeWeights) {
-      return msg + T(' · ⚠ 白点不在原色锥内：体积含负亮度，形状不可信（换白点或补基色）',
-        ' · white point outside the primary cone: negative luminance in the volume');
+      return msg + T(' · ⚠ 白点超出基色范围：求解出现负亮度权重，结果不可信（请调整白点或基色）',
+        ' · ⚠ white point outside primaries: negative Y weights, result untrusted');
     }
     if (mode === 'manual') {
       var aw = actualWhiteOf(sp);
@@ -1704,17 +1708,17 @@
     var rows = readCustomRows();
     var vals = rows.map(function (p) { return p.Y; });
     if (vals.some(function (v) { return !isFinite(v) || v < 0; })) {
-      setStatus(T('归一化失败：请先给每个基色填非负 Y', 'Normalize failed: fill a non-negative Y for every primary'));
+      setStatus(T('归一化失败：请先给每个基色填非负 Y', 'Normalise failed: fill a non-negative Y for every primary'));
       return;
     }
     var sum = vals.reduce(function (a, b) { return a + b; }, 0);
-    if (!(sum > 1e-9)) { setStatus(T('归一化失败：Y 之和为 0', 'Normalize failed: sum of Y is 0')); return; }
+    if (!(sum > 1e-9)) { setStatus(T('归一化失败：Y 之和为 0', 'Normalise failed: sum of Y is 0')); return; }
     var inputs = document.querySelectorAll('.c-vol-custom-pri');
     rows.forEach(function (p, i) {
       var el = inputs[i] && inputs[i].querySelector('[data-yv]');
       if (el) el.value = (p.Y / sum).toFixed(6);
     });
-    setStatus(T('已归一化 ΣY = 1（原 ΣY = ', 'Normalized ΣY = 1 (was ΣY = ') + sum.toFixed(4) + T('），点应用生效', '), click Apply to commit'));
+    setStatus(T('已归一化 ΣY = 1（原 ΣY = ', 'Normalised ΣY = 1 (was ΣY = ') + sum.toFixed(4) + T('），点「应用」生效', '), click Apply to commit'));
   });
 
   bind('vol-custom-ymode', 'change', function () {
@@ -1913,7 +1917,7 @@
     addItem('is-solid', T('实体 · ', 'Solid · ') + primaryName);
     if (hasRef) addItem('is-ref', T('线框 · ', 'Wireframe · ') + refName);
     if (state.layers.pointer && pointerSpace) {
-      addItem('is-pointer', "Pointer's Gamut" + (state.points ? T('（含 576 点）', ' (+576 pts)') : ''));
+      addItem('is-pointer', "Pointer's Gamut" + (state.points ? T('（含 576 格点）', ' (+576 pts)') : ''));
     }
     if (state.layers.munsell && MUNSELL && MUNSELL.points) {
       addItem('is-munsell', 'Munsell 2734');
@@ -1970,7 +1974,8 @@
     // 白点亮度只对建立在绝对亮度上的坐标有意义
     var lumBox = document.querySelector('[data-vol-lum]');
     if (lumBox) {
-      lumBox.hidden = !(camLike || state.coord === 'ictcp' || state.coord === 'jzazbz');
+      lumBox.hidden = !(camLike || state.coord === 'ictcp' || state.coord === 'jzazbz' ||
+        state.coord === 'ycbcr2020');
     }
   }
 

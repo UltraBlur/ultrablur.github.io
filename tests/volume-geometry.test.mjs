@@ -75,7 +75,8 @@ spaceObjects.forEach((s) => { bySlug[s.slug] = s; });
 
 /* ---------- 坐标（本地私有扩展在就一起测） ---------- */
 
-const COORDS = ['xyz', 'xyy', 'lab', 'luv', 'oklab', 'cam02', 'cam16', 'ictcp', 'jzazbz', 'jmh', 'zcam'];
+const COORDS = ['xyz', 'xyy', 'uvy', 'lab', 'luv', 'oklab', 'ipt', 'sucs', 'cam02', 'cam16', 'ictcp',
+  'ycbcr709', 'ycbcr2020', 'jzazbz', 'jmh', 'zcam'];
 
 let ext = null;
 try {

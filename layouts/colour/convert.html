@@ -70,7 +70,7 @@
           <div class="c-seg c-cvt-modes">
             <button type="button" class="c-cvt-tab is-on" data-mode="triple">{{ cond $en "Channels" "三通道" }}</button>
             <button type="button" class="c-cvt-tab" data-mode="batch">{{ cond $en "Batch" "批量" }}</button>
-            <button type="button" class="c-cvt-tab" data-mode="hex">{{ cond $en "Hex" "十六进制" }}</button>
+            <button type="button" class="c-cvt-tab" data-mode="hex">HEX</button>
           </div>
           <div class="c-cvt-pane" data-pane="triple">
             <label>R <input type="number" class="c-cvt-r" step="0.01" value="0.18"></label>
@@ -85,7 +85,7 @@
           </div>
           <div class="c-cvt-pane" data-pane="hex" hidden>
             <label># <input type="text" class="c-cvt-hexval" value="808080" spellcheck="false"></label>
-            <p class="c-cvt-note">{{ cond $en "Hex is read as an sRGB web colour, whatever the input settings say." "十六进制按 sRGB 网页颜色解释，不受输入设置影响。" }}</p>
+            <p class="c-cvt-note">{{ cond $en "HEX is read as an sRGB web colour, whatever the input settings say." "HEX 按 sRGB 网页颜色解释，不受输入设置影响。" }}</p>
           </div>
           <p class="c-cvt-warn" hidden></p>
         </div>

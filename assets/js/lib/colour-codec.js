@@ -177,10 +177,20 @@
       decode: function (v, p) { return srgbDecode(v) * p.lw; },
       encode: function (L, p) { return srgbEncode(L / p.lw); }
     });
-    [['g22', 2.2], ['g24', 2.4], ['g26', 2.6], ['g563', 563 / 256]].forEach(function (g) {
+    [
+      ['g18', 1.8, '1.8'],
+      ['g1961', 1.961, '1.961'],
+      ['g563', 563 / 256, '563/256'],
+      ['g22', 2.2, '2.2'],
+      ['g2222', 20 / 9, '2.2222 (1/0.45)'],
+      ['g235', 2.35, '2.35 (EBU)'],
+      ['g24', 2.4, '2.4'],
+      ['g26', 2.6, '2.6'],
+      ['g28', 2.8, '2.8']
+    ].forEach(function (g) {
       list.push({
         id: g[0],
-        label: { zh: '纯幂函数 γ ' + (g[0] === 'g563' ? '563/256' : g[1]), en: 'Pure power γ ' + (g[0] === 'g563' ? '563/256' : g[1]) },
+        label: { zh: '纯幂函数 γ ' + g[2], en: 'Pure power γ ' + g[2] },
         kind: 'display', abs: false, gamma: g[1],
         decode: function (v, p) { return p.lw * Math.pow(Math.max(v, 0), g[1]); },
         encode: function (L, p) { return Math.pow(Math.max(L, 0) / p.lw, 1 / g[1]); }

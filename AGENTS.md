@@ -143,3 +143,27 @@ bash scripts/verify/preflight.sh         # push 前完整预检（在 release wo
 | Pointer / Munsell 点数 | `data/pointerGamut.json`、`data/munsellRenotation.json` | 色体积、`/tools/` 描述 | 数据 vs 描述 |
 | 中英页面 | `content/colour/<slug>` + 英文页 `ref` | 语言切换 | ref 指向存在页面 |
 | 内链与锚点 | 页面自身 | 全站 | 构建产物零坏链/坏锚点 |
+
+## 12. 术语规范
+
+全站界面文案、图表标签与文档统一遵守下表；新增或修改页面与工具时同步核对，不得混用禁用旧写法：
+
+| 概念 | 标准写法（中 / 英） | 禁用旧写法 |
+|---|---|---|
+| 纯幂传递函数 | `纯幂函数 γ` / `Pure power γ` | `纯伽马`、`纯幂函数 Gamma`、缺 Pure 的 `Gamma 2.2` |
+| 码值 | `码值` / `Code value`（`Code`） | `编码值`，不与「编码」混用 |
+| 环绕条件（Surround） | `环绕` / `Surround`；三档保留英文原文 **`Average` / `Dim` / `Dark`** | 翻译为「平均 / 昏暗 / 暗室 / 黑暗」 |
+| 三维色体积与网格 | `色体积` / `Gamut volume`；表面网格：`表面网格` / `Surface mesh` | `色体`、`笼架` |
+| Pointer 576 点 | `Pointer 边界格点` / `Pointer boundary points`；`原表 L* 环` / `tabulated L* rings` | `Pointer 实测点`、`实测环` |
+| 原色 / 基色 | 三原色 RGB 用 `原色`，>3 通道用 `基色`（同一面板不混用） | — |
+| 参考白亮度 $L_w$ | `参考白亮度` 或 `峰值白 L_w` / `Peak white` / `White level` | `满量程白` |
+| 锥体响应 | `锥体响应` / `Cone responses` | `锥响应` |
+| CIE 光谱三刺激值 | `光谱三刺激值` / `Colour-matching functions` | `配色函数` |
+| 色适应度 $D$ | `适应度 D` / `Degree of adaptation D` | `色适应程度 D` |
+| 十六进制 | `HEX` / `HEX` | `十六进制`、`Hex` |
+| 自定义色域 | `自定义色域`（2D）/ `自定义多基色`（3D） / `Custom gamut` / `Custom multi-primary` | `自定义 Gamut` |
+| 交集与覆盖率 | `交集` / `Pointer 覆盖率` / `Overlap` / `Pointer coverage` | `交叠`、`覆盖 Pointer` |
+| 超白 | `超过白点`（或 `超白`） / `Above white` | `高于白位` |
+| 限幅与贴合 | `Clamped` 用 `已 clamp` 或 `已限幅`；`Fit` 用 `贴合` | 把 `Clamped` 译成 `已贴合` |
+| SMPTE 官方称谓 | 统一用 `官方`（`官方快照 / 官方条目 / 官方有新版`） | 混用 `官网` |
+| 英文拼写 | 统一英式拼写（`Colour`、`Normalise`、`Normalised`、`Quantised`、`Optimised`） | 美式拼写（`Color`、`Normalize` 等） |

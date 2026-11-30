@@ -32,7 +32,7 @@ zh:
   labelCurve: "%s 编码曲线，横轴为相对 18% 灰的档位，纵轴为编码值"
   labelEotf: "%s 显示传递函数：横轴为码值，纵轴为亮度（cd/m²）"
   tf: 传递函数
-  peakWhite: 满量程白
+  peakWhite: 峰值白
   blackLevel: 黑位
   logAxis: 对数纵轴
   xAxis: 横轴

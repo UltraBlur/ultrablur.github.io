@@ -92,6 +92,10 @@
       return [lab[1], lab[0], lab[2]]; // [a*, L*, b*]
     }
     if (coord === 'luv') out = models.luv && models.luv(xyz, W);
+    else if (coord === 'uvy') out = models.uvy && models.uvy(xyz);
+    else if (coord === 'sucs') out = models.sucs && models.sucs(xyz);
+    else if (coord === 'ycbcr709') out = models.ycbcr709 && models.ycbcr709(xyz);
+    else if (coord === 'ycbcr2020') out = models.ycbcr2020 && models.ycbcr2020(xyz, lum);
     else if (coord === 'oklab') out = models.oklab && models.oklab(xyz);
     else if (coord === 'ipt') out = models.ipt && models.ipt(xyz);
     else if (coord === 'ictcp') out = models.ictcp && models.ictcp(xyz, lum);
@@ -122,6 +126,13 @@
     if (coord === 'xyy') {
       var s = W[0] + W[1] + W[2];
       return [W[0] / s, 0, W[1] / s];
+    }
+    /* u′v′Y 的黑点同样没有色度：沿中性轴趋近时 u′v′ 收到白点色度、Y = 0。
+       与 xyY 同法闭包，网格底角才不会漏一个三角缺口。 */
+    if (coord === 'uvy') {
+      var d = W[0] + 15 * W[1] + 3 * W[2];
+      if (!(d > 1e-9)) return [0, 0, 0];
+      return [4 * W[0] / d, 0, 9 * W[1] / d];
     }
     return [0, 0, 0];
   }

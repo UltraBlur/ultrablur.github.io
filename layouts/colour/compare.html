@@ -79,11 +79,11 @@
         </div>
         <div class="c-cmp-custom" data-cmp-custom hidden>
           <div class="c-cmp-custom-head">
-            <strong data-cmp-custom-slot>{{ cond $en "Custom gamut" "自定义 Gamut" }}</strong>
+            <strong data-cmp-custom-slot>{{ cond $en "Custom gamut" "自定义色域" }}</strong>
             <span>{{ cond $en "Enter measured primaries and the white point. The gamut is their convex hull, replacing the built-in gamut in this slot." "输入实测原色与白点：色域取原色的凸包，替换该位置的内置色域；4 个以上原色按多边形处理。" }}</span>
           </div>
           <div class="c-cmp-custom-top">
-            <label>{{ cond $en "Primaries" "基色数量" }}
+            <label>{{ cond $en "Primaries" "原色数量" }}
               <select id="cmp-custom-n">
                 <option value="3" selected>3</option>
                 <option value="4">4</option>

@@ -51,7 +51,7 @@
   var fitBtn = $('ins-fit');
 
   var T = {
-    clamped: en ? 'Clamped to the gamut boundary' : '已贴合色域边界',
+    clamped: en ? 'Clamped to the gamut boundary' : '已 clamp 至色域边界',
     browsing: en ? 'No displayable colour at this hue and lightness — browsing the slice only'
                  : '当前明度下该色相没有可显示的颜色，只切换切片',
     outGamut: function (tag) {
@@ -879,7 +879,7 @@
         var rest = tName.slice(g.tag.length).replace(/^\s*\/\s*/, '').trim();
         if (rest) tName = rest;
       }
-      var head = (en ? 'Code · ' : '编码 · ') + g.tag;
+      var head = (en ? 'Code · ' : '码值 · ') + g.tag;
       if (P.transfer().id !== 'srgb') head += ' / ' + tName;
       rgbTitle.textContent = head + (en ? ' (0–255)' : '（0–255）');
       rgbTitle.title = head;
