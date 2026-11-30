@@ -43,8 +43,7 @@
   var clip = G.clipPolygon;
   var polyArea = G.polygonArea;
   var W = 640, H = 560, M = { l: 56, r: 24, t: 24, b: 48 };
-  var X0 = 0, X1 = 0.8;
-  var S = C.makeScales(W, H, M, X0, X1);
+  var S = null;
 
   var WHITE_PRESETS = {
     d65: [0.3127, 0.3290],
@@ -402,8 +401,16 @@
     var areaA = polyArea(a.primaries);
     var areaB = polyArea(b.primaries);
 
+    /* 视口随所选色域自适应：光谱轨迹 + 两侧原色/白点全部纳入，x/y 同一像素密度 */
+    var pts = (window.CIE1931_LOCUS || []).slice();
+    pts = pts.concat(a.points || a.primaries, b.points || b.primaries);
+    if (a.white) pts.push(a.white);
+    if (b.white) pts.push(b.white);
+    var dom = C.computeDomain(pts, W, H, M);
+    S = C.makeScales(W, H, M, dom);
+
     C.addLocus(svg, S);
-    C.addGrid(svg, S, W, H, M, X0, X1, 0.1);
+    C.addGrid(svg, S, W, H, M, dom);
     if (showPtr) C.addPolygon(svg, S, PTR.hull, COL_P, 2, { fillOpacity: 0.07, dash: '6 4' });
     drawSpace(b, COL_B, 1.5);
     drawSpace(a, COL_A, 2);

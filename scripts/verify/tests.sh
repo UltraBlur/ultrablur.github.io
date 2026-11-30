@@ -28,6 +28,7 @@ run() {
 run colour-codec      data/curves.json assets/js/lib/colour-codec.js
 run tool-state        assets/js/lib/tool-state.js
 run custom-gamut      assets/js/lib/custom-gamut.js assets/js/lib/geom2d.js assets/js/colour-volume-geom.js
+run chart2d           assets/js/chart2d.js assets/js/colour-locus.js data/colourspaces.yaml
 run cat               assets/js/lib/cat.js
 run pointer-gamut     data/pointerGamut.json assets/js/lib/geom2d.js
 run colour-appearance assets/js/colour-models.js
