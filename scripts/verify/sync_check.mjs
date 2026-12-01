@@ -110,12 +110,11 @@ expect('变换代码生成器支持三种格式', tgenFmt.size === 3 && ['ctl', 
   [...tgenFmt].join(','));
 for (const p of ['content/tools/transform-gen/index.md', 'content/en/tools/transform-gen/index.md']) {
   const t = read(p);
-  expect(`变换代码生成器入口页可发布：${p}`, /^draft\s*=\s*false/m.test(t) && /^layout\s*=\s*"transform-gen"/m.test(t));
+  expect(`变换代码生成器入口页已下线：${p}`, /^draft\s*=\s*true/m.test(t) && /^layout\s*=\s*"transform-gen"/m.test(t));
 }
-expect('工具索引列出变换代码生成器', /dict "slug" "transform-gen"/.test(toolsIndex));
-expect('工具索引描述提到 CTL 与 DCTL', /CTL/.test(toolsIndex) && /DCTL/.test(toolsIndex));
+expect('工具索引不列出未完成的变换代码生成器', !/dict "slug" "transform-gen"/.test(toolsIndex));
 expect('tool-spaces 透传 sourceSpace（.fltransform 命名用）', /"sourceSpace"/.test(read('layouts/partials/tool-spaces.html')));
-expect('变换代码生成器接进侧栏', /\$toolSlugs\s*:=.*"transform-gen"/.test(read('layouts/partials/colour-nav.html')));
+expect('变换代码生成器未接进侧栏', !/\$toolSlugs\s*:=.*"transform-gen"/.test(read('layouts/partials/colour-nav.html')));
 
 /* CMF 预览器：观察者数、显示基材数都从 data/ 算，描述不许写死另一份 */
 const cmfSets = readJSON('data/cmf.json').sets.length;
@@ -444,7 +443,8 @@ if (builtDir) {
     gamutCount++;
   }
   const has = (needle) => descs.some((d) => d.includes(needle));
-  const expectTools = 7 + (exists('content/tools/drt/index.md') ? 1 : 0);
+  // 公开工具：色体积 / 比对 / 传递 / 取色 / CMF / SMPTE；变换代码生成器下线中，DRT 仅本地
+  const expectTools = 6 + (exists('content/tools/drt/index.md') ? 1 : 0);
   expect('工具页公开描述条数与本地页面一致', descs.length === expectTools, `实际 ${descs.length}，期望 ${expectTools}`);
   expect('色体积描述与坐标/叠加层一致', has(`${coordCount} 种坐标`) && has(`${CN[overlayCount]}种叠加层`));
   expect('色域比对描述与数据一致', has(`全部 ${gamutCount} 个色域`), `期望 ${gamutCount}`);
