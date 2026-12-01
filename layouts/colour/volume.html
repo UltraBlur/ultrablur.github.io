@@ -94,14 +94,10 @@
 
         <div class="c-vol-custom" data-vol-custom hidden>
           <div class="c-vol-custom-top">
-            <label class="c-vol-custom-field">{{ cond $en "Y values" "亮度设定" }}
-              <select id="vol-custom-ymode" title="{{ cond $en "From white point: the white point is the input and Y is solved. Entered directly: your Y values decide the white point, which becomes a result." "按白点分配：白点是输入，Y 由它解出。直接输入 Y：Y 决定白点，白点变成结果。" }}">
-                <option value="auto">{{ cond $en "From white point" "按白点分配" }}</option>
-                <option value="manual">{{ cond $en "Entered directly" "直接输入 Y" }}</option>
-              </select>
-            </label>
             <label class="c-vol-custom-field">{{ cond $en "Primaries" "基色数量" }}
               <select id="vol-custom-n">
+                <option value="1">1</option>
+                <option value="2">2</option>
                 <option value="3">3</option>
                 <option value="4" selected>4</option>
                 <option value="5">5</option>
@@ -110,43 +106,42 @@
                 <option value="8">8</option>
               </select>
             </label>
+            <label class="c-vol-custom-field">{{ cond $en "Y values" "亮度设定" }}
+              <select id="vol-custom-ymode" title="{{ cond $en "From white point: the white point is the input and Y is solved (needs at least 3 primaries). Manual Y (free): Y is the input; the reference white is chosen separately and does not constrain primary luminance." "按白点分配：白点是输入，Y 由它解出（至少 3 个基色）。全手动输入 Y：Y 是输入，参考白另选，不约束各基色亮度。" }}">
+                <option value="auto">{{ cond $en "From white point" "按白点分配" }}</option>
+                <option value="manual">{{ cond $en "Manual Y (free)" "全手动输入 Y" }}</option>
+              </select>
+            </label>
             <span class="c-vol-white-group" data-vol-white-group>
-              <label class="c-vol-custom-field">{{ cond $en "White preset" "白点预设" }}
+              <label class="c-vol-custom-field"><span data-vol-white-label>{{ cond $en "Target white" "目标白点" }}</span>
                 <select id="vol-custom-wpreset">
                   <option value="d65" selected>D65</option>
                   <option value="d50">D50</option>
                   <option value="dci">DCI</option>
                   <option value="c">C</option>
-                  <option value="custom">{{ cond $en "Custom" "自定义" }}</option>
+                  <option value="sum" data-vol-sum-opt hidden>{{ cond $en "Full-on sum (W = Σ)" "基色全开（W = Σ）" }}</option>
+                  <option value="custom">{{ cond $en "Custom…" "自定义…" }}</option>
                 </select>
               </label>
-              <label class="c-vol-custom-field">{{ cond $en "White x" "白点 x" }}
-                <input id="vol-custom-wx" type="text" size="8" value="0.3127">
-              </label>
-              <label class="c-vol-custom-field">{{ cond $en "White y" "白点 y" }}
-                <input id="vol-custom-wy" type="text" size="8" value="0.3290">
+              <span class="c-vol-white-xy" data-vol-white-xy hidden>
+                <label class="c-vol-custom-field">{{ cond $en "White x" "白点 x" }}
+                  <input id="vol-custom-wx" type="text" size="8" value="0.3127">
+                </label>
+                <label class="c-vol-custom-field">{{ cond $en "White y" "白点 y" }}
+                  <input id="vol-custom-wy" type="text" size="8" value="0.3290">
+                </label>
+              </span>
+              <label class="c-vol-custom-field" data-vol-white-y-wrap hidden>
+                {{ cond $en "White Y" "参考白 Y" }}<sub>w</sub>
+                <input id="vol-custom-wyv" type="text" size="6" value="1.0000" title="{{ cond $en "Reference white luminance scale Y_w (> 0, default 1). Primary Y values are evaluated relative to Y_w in Lab/CAM spaces." "参考白亮度标尺 Y_w（> 0，默认 1）。在 Lab / CAM 等坐标中，各基色亮度相对 Y_w 评估。" }}">
               </label>
             </span>
-            <span class="c-vol-custom-actual" data-vol-actual-white></span>
-            <button type="button" id="vol-custom-normalize" class="c-vol-btn" hidden>{{ cond $en "Normalise Y (ΣY = 1)" "归一化 Y（ΣY = 1）" }}</button>
           </div>
-          <details class="c-vol-custom-pin" data-vol-pin hidden>
-            <summary>{{ cond $en "Adjust the Y split" "调整亮度分配" }}</summary>
-            <div class="c-vol-custom-pin-body">
-              <label class="c-vol-custom-field">{{ cond $en "Fix" "固定" }}
-                <select id="vol-custom-pinkey"></select>
-              </label>
-              <span class="c-vol-custom-pin-range" data-vol-pin-range hidden>
-                <input id="vol-custom-pinval" type="range" min="0" max="1" step="0.002" value="0" aria-label="{{ cond $en "Fixed Y" "固定 Y" }}">
-                <span class="c-vol-custom-pinread" data-vol-pinread></span>
-              </span>
-              <span class="c-vol-custom-pin-hint">{{ cond $en "the rest are solved from the white point" "其余按白点解出" }}</span>
-            </div>
-          </details>
-          <div class="c-vol-custom-rowhead" aria-hidden="true"><span></span><span>x</span><span>y</span><span>Y</span></div>
+          <div class="c-vol-custom-rowhead" aria-hidden="true"><span>{{ cond $en "Primary" "基色" }}</span><span>x</span><span>y</span><span>Y</span></div>
           <div class="c-vol-custom-rows" id="vol-custom-rows"></div>
           <div class="c-vol-custom-bottom">
-            <button type="button" id="vol-custom-apply" class="c-vol-btn">{{ cond $en "Apply" "应用" }}</button>
+            <button type="button" id="vol-custom-reset-split" class="c-vol-btn" hidden>{{ cond $en "Reset split" "重置分配" }}</button>
+            <button type="button" id="vol-custom-normalize" class="c-vol-btn" hidden>{{ cond $en "Normalise Y (ΣY = 1)" "归一化 Y（ΣY = 1）" }}</button>
             <span class="c-vol-custom-status" data-vol-custom-status></span>
           </div>
           <details class="c-vol-custom-adv">
@@ -156,6 +151,8 @@
               <div class="c-vol-custom-adv-side">
                 <button type="button" id="vol-custom-ex-rgb" class="c-vol-btn">{{ cond $en "sRGB, 3 primaries" "sRGB 三基色" }}</button>
                 <button type="button" id="vol-custom-ex-rgbw" class="c-vol-btn">{{ cond $en "sRGB + W" "sRGB + W" }}</button>
+                <button type="button" id="vol-custom-ex-1p" class="c-vol-btn">{{ cond $en "1 primary (532 nm)" "单基色（532 nm 绿）" }}</button>
+                <button type="button" id="vol-custom-ex-2p" class="c-vol-btn">{{ cond $en "2 primaries (2700K + 6500K)" "双色温白灯（2700K + 6500K）" }}</button>
                 <button type="button" id="vol-custom-parse" class="c-vol-btn">{{ cond $en "Fill from text" "从文本填入" }}</button>
               </div>
             </div>
@@ -168,6 +165,11 @@
           <label class="c-vol-check"><input type="checkbox" id="vol-ov-pointer" title="{{ cond $en "Pointer (1980) real-surface-colour boundary as a wireframe overlay (not a colour space)" "Pointer (1980) 真实表面色边界，以线框叠加对照（非独立色彩空间）" }}"> Pointer's Gamut</label>
           <label class="c-vol-check"><input type="checkbox" id="vol-ov-munsell" title="{{ cond $en "2734 Munsell renotation chips (Newhall, Nickerson & Judd 1943, illuminant C, 2° observer) as a 3D point cloud" "Munsell 重标定的 2734 个色片（Newhall / Nickerson / Judd 1943，照明体 C，2° 观察者），画成三维点云" }}"> Munsell 2734</label>
           <label class="c-vol-check"><input type="checkbox" id="vol-ov-locus" checked title="{{ cond $en "CIE 1931 spectral locus as a 3D curve: each wavelength carries its own luminance ȳ(λ), so the locus rises out of the xy plane. Seen from the top it projects back to the familiar horseshoe. In XYZ coordinates it is exactly the CIE x̄/ȳ/z̄ curve (a three-lobed loop) — the horseshoe is only its projection onto X+Y+Z=1." "CIE 1931 光谱轨迹的三维版：每个波长带上自己的亮度 ȳ(λ)，于是这条曲线从 xy 平面里立起来。俯视时投影回熟悉的马蹄形；在 XYZ 坐标下它正好就是 CIE 的 x̄/ȳ/z̄ 曲线（三瓣回环），马蹄形只是它在 X+Y+Z=1 平面上的投影。" }}"> {{ cond $en "Spectral locus" "光谱轨迹" }}</label>
+          <label class="c-vol-check" data-vol-xy-floor hidden>
+            <input type="checkbox" id="vol-xy-floor"
+              title="{{ cond $en "Show the 2D CIE 1931 xy chromaticity horseshoe on the Y = 0 floor plane to compare the 3D xyY volume with its 2D projection." "在底部 Y = 0 平面铺开二维 CIE 1931 xy 马蹄形色度图，直观对照三维 xyY 色体积与二维投影。" }}">
+            {{ cond $en "1931 xy floor" "底部 1931 xy 马蹄形图" }}
+          </label>
           <label>{{ cond $en "Reference gamut" "参考色域" }}
             <select id="vol-ref" title="{{ cond $en "Overlay another colour space's 3D boundary as a wireframe for comparison" "将另一色彩空间的三维边界以线框叠加对照" }}">
               <option value="">{{ cond $en "None" "无" }}</option>
@@ -217,6 +219,7 @@
             </select>
           </label>
           <label class="c-vol-check"><input type="checkbox" id="vol-auto"> {{ cond $en "Auto rotate" "自动旋转" }}</label>
+          <label class="c-vol-check"><input type="checkbox" id="vol-rh" title="{{ cond $en "Switch the depth axis (y / b* / v' / Z): unchecked (default) points into the screen so top view matches standard 2D diagrams; checked uses standard right-handed coordinates (+Z toward viewer)." "切换纵深轴方向（y / b* / v' / Z）：未勾选（默认）时指向屏幕深处，俯视与课本二维图方向一致；勾选时为标准右手系（正方向朝向观察者）。" }}"> {{ cond $en "Right-handed (+Z front)" "右手系（纵深朝前）" }}</label>
           <button type="button" id="vol-top" class="c-vol-btn">{{ cond $en "Top view" "俯视" }}</button>
           <button type="button" id="vol-reset" class="c-vol-btn">{{ cond $en "Reset" "复位" }}</button>
         </div>

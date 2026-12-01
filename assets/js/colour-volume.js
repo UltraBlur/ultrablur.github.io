@@ -50,7 +50,10 @@
   function T(zh, en) { return pageLang === 'en' ? en : zh; }
   var DEFAULT_CUSTOM = {
     primaries: [[0.708, 0.292], [0.170, 0.797], [0.131, 0.046], [0.068, 0.351]],
+    names: ['R', 'G', 'B', 'C'],
     white: [0.3127, 0.329],
+    whiteY: 1,
+    refWhiteMode: 'custom',
     weights: null
   };
   var customSpace = null;
@@ -120,7 +123,7 @@
   }
 
   /* 坐标轴摆在数据包围盒的底边，刻度朝外，返回线与标签 */
-  function buildAxes(coord, bbox) {
+  function buildAxes(coord, bbox, zSign) {
     var padded = padBox(bbox[0], bbox[1]);
     var lo = padded.lo, hi = padded.hi;
     var names = AXIS_NAMES[coord] || AXIS_NAMES.xyz;
@@ -139,9 +142,10 @@
     }
 
     // 三轴都放在靠近观察者的下左角，标签不会压在色体后面
+    var nearZ = zSign < 0 ? lo[2] : hi[2];
     var axes = [
-      { i: 0, from: lo[0], to: hi[0], at: [0, lo[1], hi[2]], tickAxis: 1, dx: 0, dy: 15 },
-      { i: 1, from: lo[1], to: hi[1], at: [lo[0], 0, hi[2]], tickAxis: 0, dx: -16, dy: 0 },
+      { i: 0, from: lo[0], to: hi[0], at: [0, lo[1], nearZ], tickAxis: 1, dx: 0, dy: 15 },
+      { i: 1, from: lo[1], to: hi[1], at: [lo[0], 0, nearZ], tickAxis: 0, dx: -16, dy: 0 },
       { i: 2, from: lo[2], to: hi[2], at: [lo[0], lo[1], 0], tickAxis: 0, dx: -16, dy: 10 }
     ];
     axes.forEach(function (ax, idx) {
@@ -173,6 +177,7 @@
 
   var perspective = geom.perspective;
   var ortho = geom.ortho;
+  var orbitUp = geom.orbitUp;
   var lookAt = geom.lookAt;
   var mul4 = geom.mul4;
   var ORTHO_EYE = geom.ORTHO_EYE;
@@ -198,12 +203,14 @@
     grid: true,
     /* 叠加层：都画在当前色彩空间之上，彼此独立 */
     layers: { pointer: false, munsell: false, locus: true },
+    /* xyY 专属：在 Y = 0 平面铺开二维 1931 xy 马蹄形图（只在该坐标下可见） */
+    xyFloor: false,
     ref: '',          // 参考色域（另一个空间的 slug；'' = 无）
     points: false,    // Pointer 的 576 个实测点（默认关，太密）
 
     cull: false,
-    proj: 'ortho',     // 'persp' 透视 | 'ortho' 正交（默认正交：色体量级比较不吃透视缩放）
-    flip: false,       // 平面视图：屏幕 y 翻转，让色度 y 朝上（与课本 xy 图一致）
+    proj: 'ortho',       // 'persp' 透视 | 'ortho' 正交（默认正交：色体量级比较不吃透视缩放）
+    rightHanded: false,  // false = 第 3 轴向屏幕深处增大（3D 与俯视图均对齐课本 2D 方向）；true = 标准右手系（+Z 朝前）
     yaw: 0.72,
     pitch: 0.34,
     dist: 4.2,         // 透视相机半径（正交下不用）
@@ -220,15 +227,18 @@
   var LAYER_KEYS = ['pointer', 'munsell', 'locus'];
 
   /* 用「原色 + 白点（+ 权重）」造一个多基色空间对象。
-     权重缺省时若有固定项，先按固定项把其余基色的 Y 解出来——URL 回填走的是这条路，
-     否则固定状态在刷新后会退回最小范数解。
+     权重缺省时若有自定义自动分配（autoWeights）直接采用；若有旧链接固定项（pin），
+     先按固定项把其余基色的 Y 解出来——URL 回填走的是这条路。
      手填权重若含非有限值、负数，或生成元退化（无三维体积），返回 null。 */
   function buildCustomSpace(data) {
-    if (!data || !data.primaries || data.primaries.length < 3) return null;
+    if (!data || !data.primaries || data.primaries.length < 1) return null;
     var white = data.white || [0.3127, 0.329];
     var weights = data.weights && data.weights.length === data.primaries.length ? data.weights : null;
     if (weights) {
       if (weights.some(function (v) { return !isFinite(v) || v < 0; })) return null;
+    } else if (data.autoWeights && data.autoWeights.length === data.primaries.length) {
+      if (data.autoWeights.some(function (v) { return !isFinite(v) || v < 0; })) return null;
+      weights = data.autoWeights;
     } else if (data.pin && data.pin.index >= 0 && data.pin.index < data.primaries.length) {
       weights = geom.solvePinned(data.primaries, white, data.pin.index, data.pin.value) || null;
     }
@@ -238,9 +248,12 @@
         title: T('自定义多基色', 'Custom multi-primary'),
         primaries: data.primaries,
         white: white,
+        whiteY: data.whiteY,
+        refWhiteMode: data.refWhiteMode,
         weights: weights
       }, cfg.srgbMatrix, JMH);
-      if (!sp || sp.degenerate || !sp.gens || !sp.gens.length) return null;
+      if (!sp || sp.dim < 1 || !sp.gens || !sp.gens.length) return null;
+      if (data.names && data.names.length) sp.names = data.names.slice();
       return sp;
     } catch (e) { return null; }
   }
@@ -306,6 +319,15 @@
     'gl_FragColor = vCol; }'
   );
 
+  /* 底面马蹄形：无光照、统一透明度。不跟实体色体共用 solidProg，
+     否则底面会随视角发暗，看上去像一块脏斑。 */
+  var flatProg = program(
+    'attribute vec3 aPos; attribute vec3 aCol; uniform mat4 uVP; varying vec3 vCol;' +
+    'void main(){ vCol = aCol; gl_Position = uVP * vec4(aPos, 1.0); }',
+    'precision mediump float; varying vec3 vCol; uniform float uAlpha;' +
+    'void main(){ gl_FragColor = vec4(vCol, uAlpha); }'
+  );
+
   var solidLoc = {
     pos: gl.getAttribLocation(solidProg, 'aPos'),
     nor: gl.getAttribLocation(solidProg, 'aNor'),
@@ -319,6 +341,12 @@
     bias: gl.getUniformLocation(lineProg, 'uBias'),
     pointSize: gl.getUniformLocation(lineProg, 'uPointSize'),
     round: gl.getUniformLocation(lineProg, 'uRound')
+  };
+  var flatLoc = {
+    pos: gl.getAttribLocation(flatProg, 'aPos'),
+    col: gl.getAttribLocation(flatProg, 'aCol'),
+    vp: gl.getUniformLocation(flatProg, 'uVP'),
+    alpha: gl.getUniformLocation(flatProg, 'uAlpha')
   };
 
   var buffers = { solid: {}, ref: {}, axes: {} };
@@ -343,17 +371,32 @@
     return b;
   }
 
+  /* 无光照三角网格（底面马蹄形）：只有位置/颜色/索引，不需要法线 */
+  function uploadFlat(key, mesh) {
+    var b = buffers[key] || (buffers[key] = {});
+    if (!b.pos) { b.pos = gl.createBuffer(); b.col = gl.createBuffer(); b.idx = gl.createBuffer(); }
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.pos); gl.bufferData(gl.ARRAY_BUFFER, mesh.pos, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.col); gl.bufferData(gl.ARRAY_BUFFER, mesh.col, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.idx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.idx, gl.STATIC_DRAW);
+    b.count = mesh.idx.length;
+    return b;
+  }
+
   /* 该坐标系的「参考范围」：所有内置色彩空间的包围盒。坐标轴、刻度和取景变换
      都以它为准，与当前选中哪个空间无关，所以换空间时画面不重排、刻度也不跳。
      只统计内置空间：自定义多基色是用户随时在改的，放进来会让所有空间跟着它缩放；
      它自己超出时由 extendFit 把取景撑开即可。 */
   var refBoxCache = {};
-  function envKeyOf(coord) {
+  function dataKeyOf(coord) {
     return [coord, LUM, COND.surround, COND.bg, COND.laFactor].join('|');
+  }
+  function zSignOf() { return state.rightHanded ? 1 : -1; }
+  function envKeyOf(coord) {
+    return dataKeyOf(coord) + '|' + zSignOf();
   }
 
   function referenceRange(coord) {
-    var key = envKeyOf(coord);
+    var key = dataKeyOf(coord);
     if (refBoxCache[key]) return refBoxCache[key];
     var min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
     var o = viewOpts();
@@ -378,12 +421,28 @@
     return box;
   }
 
-  /* 由参考范围定中心与尺度：中心取范围中心，尺度取半对角线 */
-  function frameFromBox(box) {
+  /* 由参考范围定中心与尺度：中心取范围中心，尺度取半对角线；zSign 控制第 3 轴在渲染空间的朝向 */
+  function frameFromBox(box, zSign) {
     var min = box.min, max = box.max;
     var center = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
     var radius = 0.5 * Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) || 1;
-    return { center: center, scale: 1 / radius };
+    return { center: center, scale: 1 / radius, zSign: zSign < 0 ? -1 : 1 };
+  }
+
+  function framePoint(p, frame) {
+    return [
+      (p[0] - frame.center[0]) * frame.scale,
+      (p[1] - frame.center[1]) * frame.scale,
+      (p[2] - frame.center[2]) * frame.scale * frame.zSign
+    ];
+  }
+
+  function frameBox(minPt, maxPt, frame) {
+    var a = framePoint(minPt, frame), b = framePoint(maxPt, frame);
+    return {
+      lo: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
+      hi: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])]
+    };
   }
 
   /* 当前色体超出参考范围时把取景框撑到装得下（只影响相机，不改刻度） */
@@ -454,10 +513,11 @@
   }
 
   function applyFrame(arr, frame) {
+    var zs = frame.scale * frame.zSign;
     for (var i = 0; i < arr.length; i += 3) {
       arr[i] = (arr[i] - frame.center[0]) * frame.scale;
       arr[i + 1] = (arr[i + 1] - frame.center[1]) * frame.scale;
-      arr[i + 2] = (arr[i + 2] - frame.center[2]) * frame.scale;
+      arr[i + 2] = (arr[i + 2] - frame.center[2]) * zs;
     }
     return arr;
   }
@@ -486,6 +546,8 @@
   var gridCache = null;
   var overlayDataCache = {};
   var refLayerCache = {};
+  /* xyY 底部马蹄形：几何只依赖光谱轨迹数据，按 envKey 缓存已换到屏幕坐标的顶点 */
+  var xyFloorCache = {};
   var lastUploaded = {};
   var lastAxesKey = '';
   var lastLabelsKey = '';
@@ -519,30 +581,18 @@
     var axEntry = axesCache[envKey];
     if (!axEntry) {
       var refBox = referenceRange(coord);
-      var axes = buildAxes(coord, [refBox.min, refBox.max]);
-      var frame = frameFromBox({ min: axes.lo, max: axes.hi });
+      var zSign = zSignOf();
+      var axes = buildAxes(coord, [refBox.min, refBox.max], zSign);
+      var frame = frameFromBox({ min: axes.lo, max: axes.hi }, zSign);
       applyFrame(axes.pos, frame);
-      var boxLo = [
-        (axes.lo[0] - frame.center[0]) * frame.scale,
-        (axes.lo[1] - frame.center[1]) * frame.scale,
-        (axes.lo[2] - frame.center[2]) * frame.scale
-      ];
-      var boxHi = [
-        (axes.hi[0] - frame.center[0]) * frame.scale,
-        (axes.hi[1] - frame.center[1]) * frame.scale,
-        (axes.hi[2] - frame.center[2]) * frame.scale
-      ];
+      var fbAxes = frameBox(axes.lo, axes.hi, frame);
+      var boxLo = fbAxes.lo, boxHi = fbAxes.hi;
       var obox = overlayExtent(coord);
       if (obox) {
-        var oMin = [(obox.min[0] - frame.center[0]) * frame.scale,
-                    (obox.min[1] - frame.center[1]) * frame.scale,
-                    (obox.min[2] - frame.center[2]) * frame.scale];
-        var oMax = [(obox.max[0] - frame.center[0]) * frame.scale,
-                    (obox.max[1] - frame.center[1]) * frame.scale,
-                    (obox.max[2] - frame.center[2]) * frame.scale];
+        var fbOv = frameBox(obox.min, obox.max, frame);
         for (var ok2 = 0; ok2 < 3; ok2++) {
-          if (oMin[ok2] < boxLo[ok2]) boxLo[ok2] = oMin[ok2];
-          if (oMax[ok2] > boxHi[ok2]) boxHi[ok2] = oMax[ok2];
+          if (fbOv.lo[ok2] < boxLo[ok2]) boxLo[ok2] = fbOv.lo[ok2];
+          if (fbOv.hi[ok2] > boxHi[ok2]) boxHi[ok2] = fbOv.hi[ok2];
         }
       }
       axEntry = { axes: axes, frame: frame, boxLo: boxLo, boxHi: boxHi };
@@ -582,14 +632,49 @@
           var p = geom.pointFor(primary, coord, v[1], vopts);
           if (p) anchors.push({ t: v[0], p: p, cls: 'is-vertex' });
         });
+      } else if (primary.dim === 1 || primary.dim === 2) {
+        var offM = primary.offset || [0, 0, 0];
+        var gm = primary.gens || [];
+        var pNames = (primary.names && primary.names.length) ? primary.names
+          : ((state.custom && state.custom.names) || []);
+        var activeIdx = [];
+        if (primary.weights && !(primary.mergedGroups && primary.mergedGroups.length)) {
+          for (var wi = 0; wi < primary.weights.length; wi++) {
+            if (primary.weights[wi] > 1e-9) activeIdx.push(wi);
+          }
+        }
+        var sumM = [offM[0], offM[1], offM[2]];
+        for (var mg = 0; mg < gm.length; mg++) {
+          sumM[0] += gm[mg][0]; sumM[1] += gm[mg][1]; sumM[2] += gm[mg][2];
+        }
+        var marks = [['K', [0, 0, 0]]];
+        if (primary.dim === 1 && gm.length) {
+          var idx1 = activeIdx.length ? activeIdx[0] : 0;
+          marks.push([pNames[idx1] || 'P1', [offM[0] + gm[0][0], offM[1] + gm[0][1], offM[2] + gm[0][2]]]);
+        } else if (primary.dim === 2 && gm.length >= 2) {
+          var idx2a = activeIdx.length >= 2 ? activeIdx[0] : 0;
+          var idx2b = activeIdx.length >= 2 ? activeIdx[1] : 1;
+          marks.push([pNames[idx2a] || 'P1', [offM[0] + gm[0][0], offM[1] + gm[0][1], offM[2] + gm[0][2]]]);
+          marks.push([pNames[idx2b] || 'P2', [offM[0] + gm[1][0], offM[1] + gm[1][1], offM[2] + gm[1][2]]]);
+          marks.push(['Σ', sumM]);
+        }
+        marks.forEach(function (m) {
+          var p = geom.pointForXyz(primary, coord, m[1], vopts);
+          if (!p && m[0] === 'K') {
+            var eps = 1e-6;
+            var q = geom.pointForXyz(primary, coord, [sumM[0] * eps, sumM[1] * eps, sumM[2] * eps], vopts);
+            if (q && isFinite(q[0]) && isFinite(q[1]) && isFinite(q[2])) {
+              p = [q[0], q[1], q[2]];
+              if (coord === 'xyy' || coord === 'uvy') p[1] = 0;
+            }
+          }
+          if (p && isFinite(p[0]) && isFinite(p[1]) && isFinite(p[2])) {
+            anchors.push({ t: m[0], p: p, cls: 'is-vertex' });
+          }
+        });
       }
       var builtLabels = anchors.map(function (a) {
-        var p = [
-          (a.p[0] - frame.center[0]) * frame.scale,
-          (a.p[1] - frame.center[1]) * frame.scale,
-          (a.p[2] - frame.center[2]) * frame.scale
-        ];
-        return { t: a.t, p: p, cls: a.cls || '', axis: a.axis, dx: a.dx || 0, dy: a.dy || 0 };
+        return { t: a.t, p: framePoint(a.p, frame), cls: a.cls || '', axis: a.axis, dx: a.dx || 0, dy: a.dy || 0 };
       });
       primaryCache = {
         key: primaryKey,
@@ -725,6 +810,43 @@
     });
     state.layerPos = activeLayers.map(function (sp) { return sp.pos; });
 
+    /* ---------- 底部二维 1931 xy 马蹄形（仅 xyY） ----------
+       几何只随光谱轨迹数据变；屏幕坐标还要过 frame，而 frame 由 envKey 决定，
+       所以按 envKey 缓存变换后的顶点。开关本身走 lockCamera，不动相机。 */
+    var xyKey = (state.coord === 'xyy' && state.xyFloor &&
+      LOCUS3D && LOCUS3D.points && LOCUS3D.points.length > 2) ? envKey : '';
+    if (xyKey) {
+      var xyMesh = xyFloorCache[xyKey];
+      if (!xyMesh) {
+        xyMesh = geom.buildXyHorseshoe(LOCUS3D.points, cfg.srgbMatrix);
+        if (xyMesh && xyMesh.pos.length) {
+          applyFrame(xyMesh.pos, frame);
+          applyFrame(xyMesh.outline, frame);
+        }
+        xyFloorCache[xyKey] = xyMesh;
+      }
+      if (xyMesh && xyMesh.pos.length && xyMesh.idx.length) {
+        if (lastUploaded.xyFloor !== xyKey) {
+          uploadFlat('xyFloor', xyMesh);
+          lastUploaded.xyFloor = xyKey;
+        }
+        if (lastUploaded.xyFloorOutline !== xyKey) {
+          uploadLines('xyFloorOutline', xyMesh.outline, [0.25, 0.25, 0.28, 0.75]);
+          lastUploaded.xyFloorOutline = xyKey;
+        }
+      } else {
+        if (buffers.xyFloor) buffers.xyFloor.count = 0;
+        if (buffers.xyFloorOutline) buffers.xyFloorOutline.count = 0;
+        lastUploaded.xyFloor = '';
+        lastUploaded.xyFloorOutline = '';
+      }
+    } else {
+      if (buffers.xyFloor) buffers.xyFloor.count = 0;
+      if (buffers.xyFloorOutline) buffers.xyFloorOutline.count = 0;
+      lastUploaded.xyFloor = '';
+      lastUploaded.xyFloorOutline = '';
+    }
+
     if (state.grid) {
       if (!gridCache || gridCache.key !== primaryKey) {
         var grid = primary.multi
@@ -840,11 +962,12 @@
     var aspect = canvas.width / Math.max(1, canvas.height);
     var cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
     var dir = [cp * Math.sin(state.yaw), sp, cp * Math.cos(state.yaw)];
+    var up = orbitUp(state.yaw, state.pitch);
 
     var best = 12;
     for (var d = 1.4; d <= 12; d += 0.05) {
       var eye = [dir[0] * d, dir[1] * d, dir[2] * d];
-      var view = lookAt(eye, [0, 0, 0], [0, 1, 0]);
+      var view = lookAt(eye, [0, 0, 0], up);
       var proj = perspective(30 * Math.PI / 180, aspect, Math.max(0.05, d - 1.35), d + 2.4);
       var vp = mul4(proj, view);
       var worst = 0;
@@ -860,7 +983,7 @@
     }
 
     // 正交：角点转到视空间后，取横向/纵向需要的最大半高
-    var rot = lookAt([dir[0] * 10, dir[1] * 10, dir[2] * 10], [0, 0, 0], [0, 1, 0]);
+    var rot = lookAt([dir[0] * 10, dir[1] * 10, dir[2] * 10], [0, 0, 0], up);
     var need = 1e-3;
     for (var ci2 = 0; ci2 < corners.length; ci2++) {
       var p1 = corners[ci2];
@@ -946,20 +1069,32 @@
       var near = Math.max(0.05, d - 1.35);
       proj = perspective(30 * Math.PI / 180, aspect, near, d + 2.4);
     }
-    var view = lookAt(eye, [0, 0, 0], [0, 1, 0]);
+    var view = lookAt(eye, [0, 0, 0], orbitUp(state.yaw, state.pitch));
     VP = mul4(proj, view);
-    /* 从正上方看右手坐标系的平面时，色度 y 只能朝屏幕下方——
-       这与课本 xy 图（y 朝上）正好上下镜像。平面视图里把屏幕 y 翻一次，
-       读数方向就和课本一致；旋转视角时自动关掉。 */
-    if (state.flip) {
-      VP[1] = -VP[1]; VP[5] = -VP[5]; VP[9] = -VP[9]; VP[13] = -VP[13];
-    }
 
     gl.clearColor(1, 1, 1, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
-    if (state.cull) { gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); } else { gl.disable(gl.CULL_FACE); }
+    if (state.cull) {
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+      if (gl.frontFace) gl.frontFace(state.rightHanded ? gl.CCW : gl.CW);
+    } else {
+      gl.disable(gl.CULL_FACE);
+    }
+
+    /* 底部马蹄形先画：不写深度，色体随后正常盖在它上面，
+       也不会和地面网格 / 色体底角 z-fighting。 */
+    if (buffers.xyFloor && buffers.xyFloor.count) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      drawFlat('xyFloor', 0.48);
+      drawLines('xyFloorOutline');
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
 
     // 实体
     var b = buffers.primary;
@@ -999,6 +1134,24 @@
     gl.disable(gl.BLEND);
 
     updateLabels(proj, view);
+  }
+
+  function drawFlat(key, alpha) {
+    var b = buffers[key];
+    if (!b || !b.count || !b.pos) return;
+    gl.useProgram(flatProg);
+    gl.uniformMatrix4fv(flatLoc.vp, false, VP);
+    gl.uniform1f(flatLoc.alpha, alpha);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.pos);
+    gl.enableVertexAttribArray(flatLoc.pos);
+    gl.vertexAttribPointer(flatLoc.pos, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.col);
+    gl.enableVertexAttribArray(flatLoc.col);
+    gl.vertexAttribPointer(flatLoc.col, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.idx);
+    gl.drawElements(gl.TRIANGLES, b.count, gl.UNSIGNED_SHORT, 0);
+    gl.disableVertexAttribArray(flatLoc.pos);
+    gl.disableVertexAttribArray(flatLoc.col);
   }
 
   function drawLines(key) {
@@ -1085,10 +1238,6 @@
       var el = labelEls[i];
       if (!el) return null;
       var dx = l.dx || 0, dy = l.dy || 0;
-      if (state.flip) {
-        if (l.axis === 0) dy = l.cls === 'is-axis-name' ? -18 : -12;
-        else if (l.axis === 2) dy = 0;
-      }
       var s = project(l.p, w, h);
       var prio = l.cls === 'is-axis-name' ? (l.axis === 1 ? 1 : 0)
                : l.cls === 'is-vertex' ? 2 : 3;
@@ -1187,7 +1336,6 @@
     }
     state.yaw -= dx * 0.009;
     state.pitch = Math.max(-HALF_PI, Math.min(HALF_PI, state.pitch + dy * 0.009));
-    state.flip = false;
     requestRender();
   });
 
@@ -1220,25 +1368,21 @@
       e.preventDefault();
       stopAutoRotate();
       state.yaw -= step;
-      state.flip = false;
       requestRender();
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
       stopAutoRotate();
       state.yaw += step;
-      state.flip = false;
       requestRender();
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       stopAutoRotate();
       state.pitch = Math.min(HALF_PI, state.pitch + step);
-      state.flip = false;
       requestRender();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       stopAutoRotate();
       state.pitch = Math.max(-HALF_PI, state.pitch - step);
-      state.flip = false;
       requestRender();
     } else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
       e.preventDefault();
@@ -1257,7 +1401,6 @@
     state.yaw = 0;
     state.pitch = HALF_PI;
     state.zoom = 1;
-    state.flip = true;
     fitCamera();
     requestRender();
   }
@@ -1266,7 +1409,6 @@
     state.yaw = 0.72;
     state.pitch = 0.34;
     state.zoom = 1;
-    state.flip = false;
     fitCamera();
     requestRender();
   }
@@ -1282,6 +1424,7 @@
   /* ---------- 自定义多基色面板 ---------- */
   var customPanel = document.querySelector('[data-vol-custom]');
   var customStatus = document.querySelector('[data-vol-custom-status]');
+  var lockedRows = new Set();
   var WHITE_PRESETS = {
     d65: [0.3127, 0.3290],
     d50: [0.3457, 0.3585],
@@ -1308,39 +1451,180 @@
     return hit;
   }
 
-  /* 每行：色块 + 序号 + x + y */
+  function resolveRowNames(prim, rawNames, n) {
+    var used = [];
+    if (rawNames) {
+      for (var u = 0; u < n; u++) {
+        if (rawNames[u]) used.push(String(rawNames[u]));
+      }
+    }
+    var out = [];
+    for (var i = 0; i < n; i++) {
+      var p = prim[i] || [0.4, 0.4];
+      var given = rawNames && rawNames[i] !== undefined && rawNames[i] !== null ? String(rawNames[i]) : undefined;
+      if (given !== undefined) {
+        out.push(given);
+      } else {
+        var inf = geom.inferPrimaryName ? geom.inferPrimaryName(p, used) : ('P' + (i + 1));
+        used.push(inf);
+        out.push(inf);
+      }
+    }
+    return out;
+  }
+
+  /* 每行：色块 + 名称输入框 + x + y + [联动 Y 滑块 + Y 数值框 + 锁按钮] */
   function renderCustomRows(data) {
     var box = document.getElementById('vol-custom-rows');
     if (!box) return;
-    var n = Math.max(3, Math.min(8, customN()));
+    var n = Math.max(1, Math.min(8, customN()));
     var prim = (data && data.primaries) || [];
+    var names = resolveRowNames(prim, data && data.names, n);
+    var weights = (data && (data.weights || data.autoWeights)) || null;
+    var auto = autoYOn();
     box.innerHTML = '';
     for (var i = 0; i < n; i++) {
-      var p = prim[i] || [0.4, 0.4];
-      var row = document.createElement('label');
-      row.className = 'c-vol-custom-pri';
-      var mark = document.createElement('span');
-      mark.className = 'c-vol-custom-mark';
-      var sw = document.createElement('span');
-      sw.className = 'swatch';
-      var idx = document.createElement('span');
-      idx.className = 'c-vol-custom-idx';
-      idx.textContent = String(i + 1);
-      mark.appendChild(sw); mark.appendChild(idx);
-      var ix = document.createElement('input');
-      ix.type = 'text'; ix.value = Number(p[0]).toFixed(4); ix.setAttribute('data-x', '1');
-      var iy = document.createElement('input');
-      iy.type = 'text'; iy.value = Number(p[1]).toFixed(4); iy.setAttribute('data-y', '1');
-      var iYv = document.createElement('input');
-      iYv.type = 'text'; iYv.setAttribute('data-yv', '1');
-      iYv.title = T('该基色满值时的最大 Y（白点 Y = 1）', 'Max Y at full value (white Y = 1)');
-      if (data && data.weights && isFinite(data.weights[i])) iYv.value = Number(data.weights[i]).toFixed(6);
-      var auto = autoYOn();
-      iYv.disabled = auto;
-      row.appendChild(mark); row.appendChild(ix); row.appendChild(iy); row.appendChild(iYv);
-      box.appendChild(row);
-      ix.addEventListener('input', updateSwatches);
-      iy.addEventListener('input', updateSwatches);
+      (function (rowIdx) {
+        var p = prim[rowIdx] || [0.4, 0.4];
+        var row = document.createElement('div');
+        row.className = 'c-vol-custom-pri';
+        var mark = document.createElement('span');
+        mark.className = 'c-vol-custom-mark';
+        var sw = document.createElement('span');
+        sw.className = 'swatch';
+        var iName = document.createElement('input');
+        iName.type = 'text';
+        iName.maxLength = 12;
+        iName.value = names[rowIdx];
+        iName.placeholder = 'P' + (rowIdx + 1);
+        iName.setAttribute('data-name', '1');
+        iName.setAttribute('aria-label', T('基色名称', 'Primary name'));
+        mark.appendChild(sw); mark.appendChild(iName);
+
+        var ix = document.createElement('input');
+        ix.type = 'text'; ix.value = Number(p[0]).toFixed(4); ix.setAttribute('data-x', '1');
+        var iy = document.createElement('input');
+        iy.type = 'text'; iy.value = Number(p[1]).toFixed(4); iy.setAttribute('data-y', '1');
+
+        var yCell = document.createElement('div');
+        yCell.className = 'c-vol-custom-ycell';
+        var iYrange = document.createElement('input');
+        iYrange.type = 'range';
+        iYrange.min = '0';
+        iYrange.max = '1';
+        iYrange.step = '0.001';
+        iYrange.setAttribute('data-yrange', '1');
+        iYrange.setAttribute('aria-label', (names[rowIdx] || ('P' + (rowIdx + 1))) + ' Y');
+        iYrange.hidden = true;
+
+        var iYv = document.createElement('input');
+        iYv.type = 'text'; iYv.setAttribute('data-yv', '1');
+        iYv.title = T('该基色满值时的 Y（参考白按所选口径定）', 'Y at full value (reference white depends on the mode)');
+        if (weights && isFinite(weights[rowIdx])) {
+          var initW = Number(weights[rowIdx]);
+          iYv.value = initW.toFixed(6);
+          if (!auto) {
+            var clampedW = Math.max(0, initW);
+            iYrange.max = clampedW > 1 ? String(Math.ceil(clampedW * 10) / 10) : '1';
+            iYrange.value = String(clampedW);
+          } else {
+            iYrange.value = String(Math.max(0, Math.min(1, initW)));
+          }
+        } else if (!auto) {
+          /* 手动口径下没有现成 Y：先均分，用户再改 */
+          var defW = 1 / n;
+          iYv.value = defW.toFixed(6);
+          iYrange.value = String(defW);
+        } else {
+          iYrange.value = '0';
+        }
+        iYv.disabled = auto;
+
+        var iLock = document.createElement('button');
+        iLock.type = 'button';
+        iLock.className = 'c-vol-ylock';
+        iLock.setAttribute('data-ylock', '1');
+        iLock.setAttribute('aria-pressed', 'false');
+        iLock.textContent = '🔓';
+        iLock.title = T('锁定该通道 Y', 'Lock this channel Y');
+        iLock.hidden = true;
+
+        yCell.appendChild(iYrange);
+        yCell.appendChild(iYv);
+        yCell.appendChild(iLock);
+
+        row.appendChild(mark); row.appendChild(ix); row.appendChild(iy); row.appendChild(yCell);
+        box.appendChild(row);
+
+        ix.addEventListener('input', function () {
+          updateSwatches();
+          applyCustom({ live: true, resetSplit: autoYOn() });
+        });
+        ix.addEventListener('change', function () {
+          applyCustom({ live: true, commit: true, resetSplit: autoYOn() });
+        });
+        iy.addEventListener('input', function () {
+          updateSwatches();
+          applyCustom({ live: true, resetSplit: autoYOn() });
+        });
+        iy.addEventListener('change', function () {
+          applyCustom({ live: true, commit: true, resetSplit: autoYOn() });
+        });
+        iName.addEventListener('input', function () {
+          applyCustom({ live: true });
+        });
+        iYrange.addEventListener('input', function () {
+          var v = parseFloat(iYrange.value);
+          if (!isFinite(v)) return;
+          if (!autoYOn()) {
+            iYv.value = v.toFixed(6);
+            applyCustom({ live: true });
+            return;
+          }
+          solveAndApplyRowChange(rowIdx, v, false);
+        });
+        iYrange.addEventListener('change', function () {
+          var v = parseFloat(iYrange.value);
+          if (!isFinite(v)) return;
+          if (!autoYOn()) {
+            iYv.value = v.toFixed(6);
+            applyCustom({ live: true, commit: true });
+            return;
+          }
+          solveAndApplyRowChange(rowIdx, v, true);
+        });
+        iYv.addEventListener('input', function () {
+          if (autoYOn()) return;
+          var v = parseFloat(iYv.value);
+          if (isFinite(v) && v >= 0) {
+            iYrange.max = v > 1 ? String(Math.ceil(v * 10) / 10) : '1';
+            iYrange.value = String(v);
+          }
+          applyCustom({ live: true });
+        });
+        iYv.addEventListener('change', function () {
+          if (!autoYOn()) {
+            var vManual = parseFloat(iYv.value);
+            if (isFinite(vManual) && vManual >= 0) {
+              iYrange.max = vManual > 1 ? String(Math.ceil(vManual * 10) / 10) : '1';
+              iYrange.value = String(vManual);
+            }
+            applyCustom({ live: true, commit: true });
+            return;
+          }
+          if (validRows().length < 4) return;
+          var v = parseFloat(iYv.value);
+          if (isFinite(v) && v >= 0) {
+            solveAndApplyRowChange(rowIdx, v, true);
+          } else if (customSpace && customSpace.weights) {
+            writeYColumn(customSpace.weights);
+          }
+        });
+        iLock.addEventListener('click', function (e) {
+          e.preventDefault();
+          toggleRowLock(rowIdx);
+        });
+      })(i);
     }
     updateSwatches();
   }
@@ -1350,23 +1634,38 @@
     if (!box) return [];
     var out = [];
     Array.prototype.forEach.call(box.querySelectorAll('.c-vol-custom-pri'), function (row) {
+      var nameEl = row.querySelector('[data-name]');
+      var name = nameEl ? nameEl.value.trim() : '';
       var x = parseFloat(row.querySelector('[data-x]').value);
       var y = parseFloat(row.querySelector('[data-y]').value);
       var yvEl = row.querySelector('[data-yv]');
       var yv = yvEl ? parseFloat(yvEl.value) : NaN;
-      out.push({ x: isFinite(x) ? x : NaN, y: isFinite(y) ? y : NaN, Y: isFinite(yv) ? yv : NaN });
+      out.push({ name: name, x: isFinite(x) ? x : NaN, y: isFinite(y) ? y : NaN, Y: isFinite(yv) ? yv : NaN });
     });
     return out;
   }
 
-  /* 亮度设定有两种口径：按白点分配（白点是输入、Y 是解）与直接输入 Y（Y 是输入、
-     白点是结果）。两者互斥，靠一个下拉切换，切换时不动已知的那一半。 */
+  /* 亮度设定有两种口径：按白点分配（白点是输入、Y 是解）与全手动输入 Y
+     （Y 是输入，参考白另选）。<3 个基色时白点方程欠定，只能走手动。 */
   function yMode() {
     var el = document.getElementById('vol-custom-ymode');
     return el && el.value === 'manual' ? 'manual' : 'auto';
   }
 
   function autoYOn() { return yMode() !== 'manual'; }
+
+  /* 参考白模式：'custom' 用所选白点预设或自定义 (wx, wy, Y_w)；'sum' 用所有基色全开合成 Σ g_k。
+     只在全手动输入 Y 时有效——按白点分配时目标白点本身就是参考白。 */
+  function refWhiteMode() {
+    var el = document.getElementById('vol-custom-wpreset');
+    return el && el.value === 'sum' ? 'sum' : 'custom';
+  }
+
+  function whiteYValue() {
+    var el = document.getElementById('vol-custom-wyv');
+    var v = el ? parseFloat(el.value) : 1;
+    return (isFinite(v) && v > 0) ? v : NaN;
+  }
 
   function whiteXY() {
     var wx = parseFloat((document.getElementById('vol-custom-wx') || {}).value);
@@ -1384,105 +1683,310 @@
   }
 
   function syncYButtons() {
+    syncNMode();
     syncWhiteControls();
   }
 
-  /* 白点的语义随口径变：按白点分配时它是输入；直接输入 Y 时它是结果。
-     手动口径下把整组白点输入隐藏，只留「实际白点」；归一化按钮反过来只在手动口径出现。 */
-  function syncWhiteControls() {
-    var auto = autoYOn();
-    var group = document.querySelector('[data-vol-white-group]');
-    if (group) group.hidden = !auto;
-    var btn = document.getElementById('vol-custom-normalize');
-    if (btn) btn.hidden = auto;
-    var aw = document.querySelector('[data-vol-actual-white]');
-    if (aw) aw.hidden = auto;
-    syncPinControls();
-  }
-
-  /* 「调整亮度分配」只在按白点分配、且基色多于 3 个时出现：3 个基色时 Y 已经唯一。 */
-  function syncPinControls() {
-    var wrap = document.querySelector('[data-vol-pin]');
-    var rows = validRows();
-    var show = autoYOn() && rows.length >= 4;
-    if (wrap && !show) wrap.open = false;
-    if (wrap) wrap.hidden = !show;
-    var sel = document.getElementById('vol-custom-pinkey');
-    if (!sel) return;
-    var keep = sel.value;
-    sel.innerHTML = '';
-    var o0 = document.createElement('option');
-    o0.value = '';
-    o0.textContent = T('不固定', 'Not fixed');
-    sel.appendChild(o0);
-    for (var i = 0; i < rows.length; i++) {
-      var o = document.createElement('option');
-      o.value = String(i);
-      o.textContent = 'P' + (i + 1);
-      sel.appendChild(o);
+  /* <3 个基色时「按白点分配」欠定（无数解），禁用并自动切到手动。
+     切回 3–8 时恢复可选；当前值不变，用户自己决定要不要切回自动。 */
+  function syncNMode() {
+    var modeEl = document.getElementById('vol-custom-ymode');
+    if (!modeEl) return;
+    var allow = customN() >= 3;
+    for (var i = 0; i < modeEl.options.length; i++) {
+      if (modeEl.options[i].value === 'auto') modeEl.options[i].disabled = !allow;
     }
-    sel.value = (keep !== '' && +keep < rows.length) ? keep : '';
-    refreshPinRange(false);
+    if (!allow && modeEl.value === 'auto') modeEl.value = 'manual';
   }
 
-  /* 固定项读回来：{ index, value }；未固定（或不可调）时为 null */
-  function pinState() {
-    var sel = document.getElementById('vol-custom-pinkey');
-    var rng = document.getElementById('vol-custom-pinval');
-    var holder = document.querySelector('[data-vol-pin-range]');
-    if (!sel || !rng || sel.value === '' || !holder || holder.hidden) return null;
-    var k = parseInt(sel.value, 10), v = parseFloat(rng.value);
-    if (!(k >= 0) || !isFinite(v)) return null;
-    return { index: k, value: v };
+  /* 白点的语义与显隐随口径变：
+       - 按白点分配：标签为「目标白点」，隐藏「基色全开」选项，隐藏 Y_w。
+       - 全手动输入 Y：标签为「参考白」，开放「基色全开（W = Σ）」选项；选「基色全开」时隐藏 Y_w；选其余项时显示 Y_w。
+       - 仅当白点下拉选择 custom 时才展开 x / y 输入框。 */
+  function syncWhiteControls() {
+    var mode = yMode();
+    var pre = document.getElementById('vol-custom-wpreset');
+    var wLabel = document.querySelector('[data-vol-white-label]');
+    if (wLabel) {
+      wLabel.textContent = mode === 'manual' ? T('参考白', 'Reference white') : T('目标白点', 'Target white');
+    }
+    if (pre) {
+      for (var i = 0; i < pre.options.length; i++) {
+        if (pre.options[i].value === 'sum') {
+          pre.options[i].hidden = mode !== 'manual';
+          pre.options[i].disabled = mode !== 'manual';
+        }
+      }
+      if (mode !== 'manual' && pre.value === 'sum') {
+        var mp = matchPreset(whiteXY());
+        if (mp && mp !== 'custom') {
+          pre.value = mp;
+        } else {
+          pre.value = 'd65';
+          var wxEl = document.getElementById('vol-custom-wx');
+          var wyEl = document.getElementById('vol-custom-wy');
+          if (wxEl) wxEl.value = WHITE_PRESETS.d65[0].toFixed(4);
+          if (wyEl) wyEl.value = WHITE_PRESETS.d65[1].toFixed(4);
+        }
+      }
+    }
+    var xyWrap = document.querySelector('[data-vol-white-xy]');
+    if (xyWrap) xyWrap.hidden = !pre || pre.value !== 'custom';
+    var yWrap = document.querySelector('[data-vol-white-y-wrap]');
+    if (yWrap) yWrap.hidden = !(mode === 'manual' && pre && pre.value !== 'sum');
+    var btn = document.getElementById('vol-custom-normalize');
+    if (btn) btn.hidden = mode !== 'manual';
+    refreshCoupledControls();
   }
 
-  function currentWeight(k) {
-    var els = document.querySelectorAll('#vol-custom-rows .c-vol-custom-pri [data-yv]');
-    return els[k] ? parseFloat(els[k].value) : NaN;
+  function buildRowMapping(rows) {
+    var validPrim = [], rowToValid = [], validToRow = [];
+    for (var r = 0; r < rows.length; r++) {
+      if (isCoord(rows[r])) {
+        rowToValid[r] = validPrim.length;
+        validToRow.push(r);
+        validPrim.push([rows[r].x, rows[r].y]);
+      } else {
+        rowToValid[r] = -1;
+      }
+    }
+    return { validPrim: validPrim, rowToValid: rowToValid, validToRow: validToRow };
+  }
+
+  function buildLockedList(rows, rowToValid, excludeValidIdx) {
+    var out = [];
+    lockedRows.forEach(function (rIdx) {
+      var lv = rowToValid[rIdx];
+      if (!(lv >= 0) || lv === excludeValidIdx) return;
+      var yv = rows[rIdx] ? rows[rIdx].Y : NaN;
+      if (isFinite(yv) && yv >= 0) out.push({ index: lv, value: yv });
+    });
+    return out;
+  }
+
+  function refreshCoupledControls() {
+    var rowEls = document.querySelectorAll('#vol-custom-rows .c-vol-custom-pri');
+    var rows = readCustomRows();
+    var map = buildRowMapping(rows);
+    var validPrim = map.validPrim;
+    var rowToValid = map.rowToValid;
+    var auto = autoYOn();
+    var nValid = validPrim.length;
+    var showRange = auto && nValid >= 4;
+    var showLock = auto && nValid >= 5;
+
+    if (!showLock) {
+      lockedRows.clear();
+    } else {
+      Array.from(lockedRows).forEach(function (idx) {
+        if (idx < 0 || idx >= rows.length || rowToValid[idx] < 0) lockedRows.delete(idx);
+      });
+      var maxLocks = Math.max(0, nValid - 4);
+      while (lockedRows.size > maxLocks) {
+        var first = lockedRows.values().next().value;
+        lockedRows.delete(first);
+      }
+    }
+
+    var resetBtn = document.getElementById('vol-custom-reset-split');
+    if (resetBtn) resetBtn.hidden = !showRange;
+
+    var white = whiteXY();
+    for (var r = 0; r < rowEls.length; r++) {
+      var yvEl = rowEls[r].querySelector('[data-yv]');
+      var rngEl = rowEls[r].querySelector('[data-yrange]');
+      var lockEl = rowEls[r].querySelector('[data-ylock]');
+      var vIdx = rowToValid[r];
+      var isValid = vIdx >= 0;
+      var isLocked = showLock && isValid && lockedRows.has(r);
+
+      if (!auto) {
+        if (lockEl) lockEl.hidden = true;
+        if (rngEl) {
+          rngEl.hidden = false;
+          rngEl.disabled = false;
+          rngEl.style.background = '';
+          if (rngEl.removeAttribute) {
+            rngEl.removeAttribute('data-lo');
+            rngEl.removeAttribute('data-hi');
+          }
+          rngEl.min = '0';
+          rngEl.step = '0.001';
+          var yVal = rows[r] && isFinite(rows[r].Y) ? Math.max(0, rows[r].Y) : 0;
+          rngEl.max = yVal > 1 ? String(Math.ceil(yVal * 10) / 10) : '1';
+          rngEl.value = String(yVal);
+        }
+        if (yvEl) yvEl.disabled = false;
+        continue;
+      }
+
+      if (lockEl) {
+        lockEl.hidden = !(showLock && isValid);
+        lockEl.textContent = isLocked ? '🔒' : '🔓';
+        lockEl.setAttribute('aria-pressed', isLocked ? 'true' : 'false');
+        if (isLocked) lockEl.classList.add('is-locked');
+        else lockEl.classList.remove('is-locked');
+        lockEl.disabled = !isLocked && lockedRows.size >= Math.max(0, nValid - 4);
+      }
+
+      if (rngEl) {
+        rngEl.min = '0';
+        rngEl.max = '1';
+        rngEl.step = '0.001';
+        rngEl.hidden = !(showRange && isValid);
+        if (showRange && isValid) {
+          var range = geom.coupledRange(validPrim, white, vIdx, buildLockedList(rows, rowToValid, vIdx));
+          if (range && isFinite(range.lo) && isFinite(range.hi)) {
+            var lo = Math.max(0, Math.min(1, range.lo));
+            var hi = Math.max(lo, Math.min(1, range.hi));
+            rngEl.setAttribute('data-lo', lo.toFixed(4));
+            rngEl.setAttribute('data-hi', hi.toFixed(4));
+            var p1 = (lo * 100).toFixed(2) + '%';
+            var p2 = (hi * 100).toFixed(2) + '%';
+            rngEl.style.background = 'linear-gradient(to right, #e2e2e2 0%, #e2e2e2 ' + p1 +
+              ', #4b7a9e ' + p1 + ', #4b7a9e ' + p2 + ', #e2e2e2 ' + p2 + ', #e2e2e2 100%)';
+            rngEl.disabled = isLocked || (hi - lo <= 1e-6);
+            if (isFinite(rows[r].Y)) {
+              rngEl.value = String(Math.max(0, Math.min(1, rows[r].Y)));
+            }
+          } else {
+            rngEl.setAttribute('data-lo', '0');
+            rngEl.setAttribute('data-hi', '0');
+            rngEl.style.background = '#e2e2e2';
+            rngEl.disabled = true;
+          }
+        }
+      }
+
+      if (yvEl) {
+        if (nValid >= 4 && isValid) yvEl.disabled = isLocked;
+        else yvEl.disabled = true;
+      }
+    }
+  }
+
+  function toggleRowLock(rowIdx) {
+    var rows = readCustomRows();
+    var map = buildRowMapping(rows);
+    var nValid = map.validPrim.length;
+    if (!autoYOn() || nValid < 5 || map.rowToValid[rowIdx] < 0) return;
+    if (lockedRows.has(rowIdx)) {
+      lockedRows.delete(rowIdx);
+    } else {
+      if (lockedRows.size >= nValid - 4) return;
+      lockedRows.add(rowIdx);
+    }
+    refreshCoupledControls();
+    if (state.primary === CUSTOM_SLUG && customSpace) {
+      setStatus(customStatusText(map.validPrim, customSpace, 'auto', null, ''));
+    }
   }
 
   function writeYColumn(weights) {
-    var els = document.querySelectorAll('#vol-custom-rows .c-vol-custom-pri [data-yv]');
-    for (var i = 0; i < els.length; i++) {
-      if (weights && isFinite(weights[i])) els[i].value = Number(weights[i]).toFixed(6);
+    var rowEls = document.querySelectorAll('#vol-custom-rows .c-vol-custom-pri');
+    var wi = 0;
+    for (var i = 0; i < rowEls.length; i++) {
+      var x = parseFloat(rowEls[i].querySelector('[data-x]').value);
+      var y = parseFloat(rowEls[i].querySelector('[data-y]').value);
+      if (!isCoord({ x: x, y: y })) continue;
+      var w = weights && weights[wi++];
+      if (!isFinite(w)) continue;
+      var yvEl = rowEls[i].querySelector('[data-yv]');
+      if (yvEl) yvEl.value = Number(w).toFixed(6);
+      var rngEl = rowEls[i].querySelector('[data-yrange]');
+      if (rngEl) rngEl.value = String(Math.max(0, Math.min(1, Number(w))));
     }
   }
 
-  function updatePinRead() {
-    var rng = document.getElementById('vol-custom-pinval');
-    var read = document.querySelector('[data-vol-pinread]');
-    if (!rng || !read) return;
-    var v = parseFloat(rng.value);
-    if (!isFinite(v)) { read.textContent = ''; return; }
-    var lo = parseFloat(rng.min), hi = parseFloat(rng.max);
-    read.textContent = 'Y ' + v.toFixed(3) + T('（范围 ', ' (range ') + lo.toFixed(3) + '–' + hi.toFixed(3) + T('）', ')');
-  }
+  /* 拖动行内滑块或直接修改 auto 模式下的 Y 框：原地联动求解并更新全表，不重建 DOM */
+  function solveAndApplyRowChange(rowIdx, rawVal, commitUrl) {
+    if (!autoYOn()) return;
+    var rowEls = document.querySelectorAll('#vol-custom-rows .c-vol-custom-pri');
+    var rows = readCustomRows();
+    var map = buildRowMapping(rows);
+    var prim = map.validPrim;
+    var kValid = map.rowToValid[rowIdx];
+    if (!(kValid >= 0) || prim.length < 4) return;
 
-  /* 滑块范围 = 其余基色还能合出白点的区间；默认吸附到当前解上 */
-  function refreshPinRange(snap) {
-    var sel = document.getElementById('vol-custom-pinkey');
-    var rng = document.getElementById('vol-custom-pinval');
-    var holder = document.querySelector('[data-vol-pin-range]');
-    if (!sel || !rng || !holder) return;
-    var k = sel.value === '' ? -1 : parseInt(sel.value, 10);
-    if (!(k >= 0)) { holder.hidden = true; return; }
-    var rows = validRows();
-    var range = k < rows.length ? geom.pinnedRange(rows, whiteXY(), k) : null;
-    if (!range || !(range.hi - range.lo > 5e-4)) { holder.hidden = true; return; }
-    holder.hidden = false;
-    rng.min = range.lo.toFixed(4);
-    rng.max = range.hi.toFixed(4);
-    var v = parseFloat(rng.value);
-    if (snap || !isFinite(v) || v < range.lo - 1e-9 || v > range.hi + 1e-9) {
-      var cur = currentWeight(k);
-      if (!(isFinite(cur) && cur >= range.lo && cur <= range.hi)) cur = (range.lo + range.hi) / 2;
-      rng.value = String(Math.min(range.hi, Math.max(range.lo, cur)));
+    var white = whiteXY();
+    var lockedList = buildLockedList(rows, map.rowToValid, kValid);
+    var rngEl = rowEls[rowIdx] && rowEls[rowIdx].querySelector('[data-yrange]');
+    var lo = rngEl ? parseFloat(rngEl.getAttribute('data-lo')) : NaN;
+    var hi = rngEl ? parseFloat(rngEl.getAttribute('data-hi')) : NaN;
+    if (!isFinite(lo) || !isFinite(hi)) {
+      var rg = geom.coupledRange(prim, white, kValid, lockedList);
+      if (!rg) return;
+      lo = rg.lo;
+      hi = rg.hi;
     }
-    updatePinRead();
+
+    var val = Math.min(hi, Math.max(lo, rawVal));
+    var fixedList = [{ index: kValid, value: val }].concat(lockedList);
+    var prevWeights = (customSpace && customSpace.weights && customSpace.weights.length === prim.length)
+      ? customSpace.weights
+      : rows.filter(isCoord).map(function (p) { return p.Y; });
+
+    var sol = geom.solveCoupled(prim, white, fixedList, prevWeights);
+    if (!sol) {
+      var rg2 = geom.coupledRange(prim, white, kValid, lockedList);
+      if (rg2) {
+        var span = rg2.hi - rg2.lo;
+        var val2 = Math.min(rg2.hi, Math.max(rg2.lo, rawVal));
+        if (span > 2e-6) {
+          if (val2 <= rg2.lo + 1e-6) val2 = rg2.lo + 1e-6;
+          else if (val2 >= rg2.hi - 1e-6) val2 = rg2.hi - 1e-6;
+        }
+        fixedList[0].value = val2;
+        sol = geom.solveCoupled(prim, white, fixedList, prevWeights);
+        if (sol) val = val2;
+      }
+    }
+    if (!sol) return;
+
+    var names = rows.filter(isCoord).map(function (p) { return p.name; });
+    var wasCustom = state.primary === CUSTOM_SLUG && !!customSpace;
+    var keepHalfH = state.fitHalfH > 0 && isFinite(state.fitHalfH)
+      ? state.fitHalfH / state.zoom : 0;
+
+    var sp = buildCustomSpace({
+      primaries: prim,
+      names: names,
+      white: white,
+      whiteY: 1,
+      refWhiteMode: 'custom',
+      weights: sol
+    });
+    if (!sp) return;
+
+    customVersion++;
+    state.custom = {
+      primaries: prim,
+      names: names,
+      white: white,
+      whiteY: 1,
+      refWhiteMode: 'custom',
+      weights: null,
+      autoWeights: sol.slice(),
+      pin: null
+    };
+    customSpace = sp;
+    state.primary = CUSTOM_SLUG;
+    if (primarySel) primarySel.value = CUSTOM_SLUG;
+
+    writeYColumn(sol);
+    setStatus(customStatusText(prim, sp, 'auto', null, ''));
+    rebuild();
+    if (wasCustom && state.proj === 'ortho' && keepHalfH > 0) {
+      state.zoom = clampZoom(state.fitHalfH / keepHalfH);
+      state.dist = state.fitDist / state.zoom;
+      requestRender();
+    }
+    if (commitUrl) persistState();
   }
 
   /* 体积自身的白点 = Σ g_k（含共线合并的平移）归一化 */
-  function actualWhiteOf(sp) {    if (!sp || !sp.gens) return null;
+  function actualWhiteOf(sp) {
+    if (!sp || !sp.gens) return null;
     var off = sp.offset || [0, 0, 0];
     var sx = off[0], sy = off[1], sz = off[2];
     for (var i = 0; i < sp.gens.length; i++) {
@@ -1502,11 +2006,32 @@
     return sy;
   }
 
-  function showActualWhite(sp) {
-    var el = document.querySelector('[data-vol-actual-white]');
-    if (!el) return;
-    var w = actualWhiteOf(sp);
-    el.textContent = w ? T('实际白点 (', 'Actual white (') + w[0].toFixed(4) + ', ' + w[1].toFixed(4) + ')' : '';
+  function fillCustomPanel(data, mode) {
+    if (!data) return;
+    var nEl = document.getElementById('vol-custom-n');
+    if (nEl) nEl.value = String(Math.max(1, Math.min(8, data.primaries.length)));
+    var m = mode || (data.weights && data.weights.length ? 'manual' : 'auto');
+    var modeEl = document.getElementById('vol-custom-ymode');
+    if (modeEl) modeEl.value = m;
+    /* <3 个基色没有白点解：先把口径钉死为手动，再铺表，Y 才会填 1/N */
+    syncNMode();
+    var wx = document.getElementById('vol-custom-wx');
+    var wy = document.getElementById('vol-custom-wy');
+    if (wx && data.white) wx.value = Number(data.white[0]).toFixed(4);
+    if (wy && data.white) wy.value = Number(data.white[1]).toFixed(4);
+    var wyv = document.getElementById('vol-custom-wyv');
+    if (wyv) wyv.value = Number(isFinite(data.whiteY) && data.whiteY > 0 ? data.whiteY : 1).toFixed(4);
+    var pre = document.getElementById('vol-custom-wpreset');
+    if (pre) pre.value = (data.refWhiteMode === 'sum' && yMode() === 'manual') ? 'sum' : matchPreset(data.white);
+    renderCustomRows(data);
+    syncYButtons();
+    var tEl = document.getElementById('vol-custom-primaries');
+    if (tEl) {
+      var resolved = resolveRowNames(data.primaries, data.names, data.primaries.length);
+      tEl.value = data.primaries.map(function (p, i) {
+        return (resolved[i] || ('P' + (i + 1))) + ' ' + p[0].toFixed(4) + ' ' + p[1].toFixed(4);
+      }).join('\n');
+    }
   }
 
   function updateSwatches() {
@@ -1527,72 +2052,52 @@
     });
   }
 
-  function fillCustomPanel(data, mode) {
-    if (!data) return;
-    var nEl = document.getElementById('vol-custom-n');
-    if (nEl) nEl.value = String(Math.max(3, Math.min(8, data.primaries.length)));
-    var m = mode || (data.weights && data.weights.length ? 'manual' : 'auto');
-    var modeEl = document.getElementById('vol-custom-ymode');
-    if (modeEl) modeEl.value = m;
-    renderCustomRows(data);
-    var wx = document.getElementById('vol-custom-wx');
-    var wy = document.getElementById('vol-custom-wy');
-    if (wx && data.white) wx.value = Number(data.white[0]).toFixed(4);
-    if (wy && data.white) wy.value = Number(data.white[1]).toFixed(4);
-    syncYButtons();
-    var pre = document.getElementById('vol-custom-wpreset');
-    if (pre) pre.value = matchPreset(data.white);
-    restorePin(data.pin);
-    var tEl = document.getElementById('vol-custom-primaries');
-    if (tEl) {
-      tEl.value = data.primaries.map(function (p, i) {
-        return 'P' + (i + 1) + ' ' + p[0].toFixed(4) + ' ' + p[1].toFixed(4);
-      }).join('\n');
-    }
-  }
-
-  /* 把固定项（哪个基色、值多少）还原到控件上 */
-  function restorePin(pin) {
-    var sel = document.getElementById('vol-custom-pinkey');
-    if (!sel) return;
-    if (pin && pin.index >= 0 && pin.index < sel.options.length - 1) {
-      sel.value = String(pin.index);
-      refreshPinRange(true);
-      var rng = document.getElementById('vol-custom-pinval');
-      if (rng) { rng.value = String(pin.value); updatePinRead(); }
-    } else {
-      sel.value = '';
-      refreshPinRange(false);
-    }
-  }
-
   function syncCustomPanel() {
     if (customPanel) customPanel.hidden = state.primary !== CUSTOM_SLUG;
   }
 
-  /* 面板状态行：说清这一版色体的 Y 是怎么定下来的 */
+  /* 面板状态行：说清这一版色体的维度、Y 是怎么定下来的、参考白是什么 */
   function customStatusText(prim, sp, mode, pin, extra) {
-    var msg = prim.length + T(' 基色', ' primaries') + (extra || '');
+    var dimText = sp.dim === 1 ? T('1D 线段', '1D line')
+      : sp.dim === 2 ? T('2D 曲面', '2D surface')
+      : T('3D 色体积', '3D volume');
+    var msg = prim.length + (prim.length === 1 ? T(' 基色', ' primary') : T(' 基色', ' primaries')) +
+      T('（', ' (') + dimText + T('）', ')') + (extra || '');
     if (sp.negativeWeights) {
       return msg + T(' · ⚠ 白点超出基色范围：求解出现负亮度权重，结果不可信（请调整白点或基色）',
         ' · ⚠ white point outside primaries: negative Y weights, result untrusted');
     }
     if (mode === 'manual') {
       var aw = actualWhiteOf(sp);
-      msg += T(' · 直接输入 Y · 实际白点 ', ' · Y entered · white point ') +
-        '(' + aw[0].toFixed(4) + ', ' + aw[1].toFixed(4) + ')';
       var sy = actualYOf(sp);
-      if (isFinite(sy)) msg += ' · ΣY = ' + sy.toFixed(3);
+      if (sp.refWhiteMode === 'sum') {
+        msg += T(' · 参考白 = 基色全开 Σ', ' · reference white = full-on Σ');
+      } else {
+        var preset = matchPreset(sp.whiteXY);
+        var wname = preset === 'custom' ? '' : preset.toUpperCase();
+        msg += T(' · 参考白 ', ' · reference white ') +
+          (wname ? wname + ' ' : '') +
+          '(' + sp.whiteXY[0].toFixed(4) + ', ' + sp.whiteXY[1].toFixed(4) + ')' +
+          ' · Yw = ' + Number(sp.whiteY).toFixed(4);
+      }
+      if (aw) {
+        msg += ' · Σ (x, y) = (' + aw[0].toFixed(4) + ', ' + aw[1].toFixed(4) + ')' +
+          (isFinite(sy) ? ' · ΣY = ' + sy.toFixed(3) : '');
+      }
     } else {
       msg += T(' · 按白点分配', ' · split by white point');
       if (pin) {
         msg += T(' · 固定 P' + (pin.index + 1) + ' 的 Y = ' + pin.value.toFixed(3),
           ' · P' + (pin.index + 1) + ' fixed at Y = ' + pin.value.toFixed(3));
+      } else if (lockedRows.size > 0) {
+        msg += T(' · 已锁定 ' + lockedRows.size + ' 通道',
+          ' · ' + lockedRows.size + ' locked');
       }
       /* 还有几个基色要去满足白点：超过 3 个就仍不唯一，说明这只是其中一组 */
-      if ((pin ? prim.length - 1 : prim.length) > 3) {
-        msg += T(' · 分配不唯一，当前为一组可行解',
-          ' · allocation is not unique; this is one feasible split');
+      var freeCount = pin ? prim.length - 1 : (prim.length - lockedRows.size);
+      if (freeCount > 3) {
+        msg += T(' · 分配不唯一，拖动滑块可联动调整',
+          ' · allocation is not unique; drag sliders to adjust');
       }
     }
     if (sp.mergedGroups && sp.mergedGroups.length) {
@@ -1602,9 +2107,18 @@
     return msg;
   }
 
-  /* opts.live：滑块拖动时只更新几何与 Y 列，不重排表格（否则滑块会被抢焦点） */
+  function samePrimariesAndWhite(prev, prim, white) {
+    if (!prev || !prev.primaries || prev.primaries.length !== prim.length || !prev.white) return false;
+    if (Math.abs(prev.white[0] - white[0]) > 1e-6 || Math.abs(prev.white[1] - white[1]) > 1e-6) return false;
+    for (var i = 0; i < prim.length; i++) {
+      if (Math.abs(prev.primaries[i][0] - prim[i][0]) > 1e-6 ||
+          Math.abs(prev.primaries[i][1] - prim[i][1]) > 1e-6) return false;
+    }
+    return true;
+  }
+
   function applyCustom(opts) {
-    var live = !!(opts && opts.live);
+    var resetSplit = !!(opts && opts.resetSplit);
     /* 已经是自定义空间时（用户改了坐标再点应用），保持画面比例：
        正交下视觉大小 ∝ zoom / fitHalfH，所以按新旧 fitHalfH 补偿 zoom；
        透视下 dist = fitDist / zoom，zoom 不变即视觉不变，无需处理。 */
@@ -1614,20 +2128,38 @@
     var rows = readCustomRows();
     var valid = rows.filter(isCoord);
     var white = whiteXY();
-    if (valid.length < 3) {
-      setStatus(T('未应用（保留上次有效绘图）：至少需要 3 个合法基色（x > 0、y > 0、x + y ≤ 1）',
-        'Not applied (previous plot kept): need at least 3 valid primaries (x > 0, y > 0, x + y ≤ 1)'));
+    if (valid.length < 1) {
+      setStatus(T('未应用（保留上次有效绘图）：至少需要 1 个合法基色（x > 0、y > 0、x + y ≤ 1）',
+        'Not applied (previous plot kept): need at least 1 valid primary (x > 0, y > 0, x + y ≤ 1)'));
       return;
     }
     var prim = valid.map(function (p) { return [p.x, p.y]; });
+    var names = valid.map(function (p) { return p.name; });
+    syncNMode();
     var mode = yMode();
-    var pin = mode === 'auto' ? pinState() : null;
-    if (pin && pin.index >= prim.length) pin = null;
+    if (mode === 'auto' && valid.length < 3) {
+      setStatus(T('未应用（保留上次有效绘图）：按白点分配至少需要 3 个合法基色（可改用全手动输入 Y）',
+        'Not applied (previous plot kept): solving from white point needs at least 3 valid primaries (or switch to Manual Y)'));
+      return;
+    }
+    var refMode = mode === 'manual' ? refWhiteMode() : 'custom';
+    var whiteY = 1;
+    if (mode === 'manual' && refMode === 'custom') {
+      whiteY = whiteYValue();
+      if (!isFinite(whiteY)) {
+        setStatus(T('未应用（保留上次有效绘图）：参考白 Y_w 须为有限正数',
+          'Not applied (previous plot kept): reference white Y_w must be a finite positive number'));
+        return;
+      }
+    }
     var extra = '';
     var weights = null;
+    var autoWeights = null;
+    var pin = null;
     if (mode === 'manual') {
+      lockedRows.clear();
       if (valid.some(function (p) { return !isFinite(p.Y) || p.Y < 0; })) {
-        setStatus(T('未应用（保留上次有效绘图）：直接输入 Y 时，每个基色须填有限非负数',
+        setStatus(T('未应用（保留上次有效绘图）：全手动输入 Y 时，每个基色须填有限非负数',
           'Not applied (previous plot kept): every primary needs a finite non-negative Y'));
         return;
       }
@@ -1638,44 +2170,64 @@
           'Not applied (previous plot kept): sum of Y must be greater than 0'));
         return;
       }
-    } else if (pin) {
-      var sol = geom.solvePinned(prim, white, pin.index, pin.value);
-      if (!sol) {
-        /* 换了白点或基色后，原来的固定值可能越界：先按新条件收窄；
-           收不进去就取消固定，别让用户卡在一个点不动的状态里 */
-        var nr = geom.pinnedRange(prim, white, pin.index);
-        var t2 = nr ? Math.min(nr.hi, Math.max(nr.lo, pin.value)) : NaN;
-        if (nr && isFinite(t2)) sol = geom.solvePinned(prim, white, pin.index, t2);
-        if (sol) {
-          pin = { index: pin.index, value: t2 };
-          extra = T(' · 可行区间收窄，固定值收到 ' + t2.toFixed(3),
-            ' · feasible range narrowed; value moved to ' + t2.toFixed(3));
+    } else if (!resetSplit && prim.length >= 4) {
+      var map = buildRowMapping(rows);
+      var lockedList = buildLockedList(rows, map.rowToValid, -1);
+      if (lockedList.length > 0 && lockedList.length <= prim.length - 4) {
+        var prevW = (customSpace && customSpace.weights && customSpace.weights.length === prim.length)
+          ? customSpace.weights : null;
+        var solLock = geom.solveCoupled(prim, white, lockedList, prevW);
+        if (solLock) {
+          weights = solLock;
+          autoWeights = solLock.slice();
         } else {
-          extra = T(' · P' + (pin.index + 1) + ' 在新白点下无法固定，已取消',
-            ' · P' + (pin.index + 1) + ' cannot be fixed under the new white point; unfixed');
-          pin = null;
+          lockedRows.clear();
+          extra = T(' · 锁定约束在新条件下无解，已重置分配',
+            ' · locked constraints infeasible; split reset');
+        }
+      } else if (state.custom && !state.custom.weights && samePrimariesAndWhite(state.custom, prim, white)) {
+        if (state.custom.autoWeights && state.custom.autoWeights.length === prim.length) {
+          weights = state.custom.autoWeights.slice();
+          autoWeights = weights.slice();
+        } else if (state.custom.pin && state.custom.pin.index >= 0 && state.custom.pin.index < prim.length) {
+          var solPin = geom.solvePinned(prim, white, state.custom.pin.index, state.custom.pin.value);
+          if (solPin) {
+            weights = solPin;
+            pin = state.custom.pin;
+          }
         }
       }
-      weights = sol || null;
     }
-    var sp = buildCustomSpace({ primaries: prim, white: white, weights: weights });
+
+    var sp = buildCustomSpace({
+      primaries: prim,
+      names: names,
+      white: white,
+      whiteY: whiteY,
+      refWhiteMode: refMode,
+      weights: weights
+    });
     if (!sp) {
       setStatus(T(
         mode === 'auto'
           ? '未应用（保留上次有效绘图）：无法按白点求解（基色可能重合或共线）'
-          : '未应用（保留上次有效绘图）：基色退化（重合、共线或非零独立基色不足 3 个）',
+          : '未应用（保留上次有效绘图）：基色退化（权重为 0 或坐标非法）',
         mode === 'auto'
           ? 'Not applied (previous plot kept): cannot solve from white point (primaries may be coincident or collinear)'
-          : 'Not applied (previous plot kept): degenerate primaries (coincident, collinear, or fewer than 3 independent non-zero primaries)'
+          : 'Not applied (previous plot kept): degenerate primaries (zero weights or invalid coordinates)'
       ));
       return;
     }
     customVersion++;
     state.custom = {
       primaries: prim,
+      names: names,
       white: white,
+      whiteY: whiteY,
+      refWhiteMode: refMode,
       weights: mode === 'manual' ? weights : null,
-      pin: pin ? { index: pin.index, value: pin.value } : null
+      autoWeights: mode === 'auto' ? autoWeights : null,
+      pin: mode === 'auto' ? pin : null
     };
     customSpace = sp;
     state.primary = CUSTOM_SLUG;
@@ -1687,20 +2239,43 @@
     }
     setStatus(customStatusText(prim, sp, mode, pin, extra));
 
-    if (live) writeYColumn(weights || sp.weights);
-    else fillCustomPanel({ primaries: prim, white: white, weights: weights || sp.weights, pin: pin }, mode);
-    showActualWhite(sp);
-    if (!live) syncCustomPanel();
+    var live = !!(opts && opts.live);
+    var commit = !!(opts && opts.commit);
+    if (live) {
+      if (mode === 'auto') {
+        writeYColumn(weights || sp.weights);
+        refreshCoupledControls();
+      }
+    } else {
+      fillCustomPanel({
+        primaries: prim,
+        names: names,
+        white: white,
+        whiteY: whiteY,
+        refWhiteMode: refMode,
+        weights: weights || sp.weights
+      }, mode);
+    }
+    syncCustomPanel();
     rebuild();
     if (wasCustom && state.proj === 'ortho' && keepHalfH > 0) {
       state.zoom = clampZoom(state.fitHalfH / keepHalfH);
       state.dist = state.fitDist / state.zoom;
       requestRender();
     }
-    if (!live) persistState();
+    if (!live || commit) persistState();
   }
 
-  bind('vol-custom-apply', 'click', function (e) { e.preventDefault(); applyCustom(); });
+  bind('vol-custom-reset-split', 'click', function (e) {
+    e.preventDefault();
+    if (!autoYOn()) return;
+    lockedRows.clear();
+    if (state.custom) {
+      state.custom.autoWeights = null;
+      state.custom.pin = null;
+    }
+    applyCustom({ resetSplit: true });
+  });
 
   bind('vol-custom-normalize', 'click', function (e) {
     e.preventDefault();
@@ -1718,115 +2293,170 @@
       var el = inputs[i] && inputs[i].querySelector('[data-yv]');
       if (el) el.value = (p.Y / sum).toFixed(6);
     });
-    setStatus(T('已归一化 ΣY = 1（原 ΣY = ', 'Normalised ΣY = 1 (was ΣY = ') + sum.toFixed(4) + T('），点「应用」生效', '), click Apply to commit'));
+    applyCustom();
   });
 
   bind('vol-custom-ymode', 'change', function () {
+    lockedRows.clear();
     var rows = readCustomRows();
     var keep = rows.filter(isCoord).map(function (p) { return [p.x, p.y]; });
+    var keepNames = rows.filter(isCoord).map(function (p) { return p.name; });
     var ws = rows.filter(isCoord).map(function (p) { return p.Y; });
     /* 切换口径不重算几何：把眼前这组 Y 原样交给新的可编辑/只读状态 */
     if (!autoYOn()) {
       var cur = state.custom && state.custom.weights;
-      renderCustomRows({ primaries: keep, weights: (cur && cur.length === keep.length) ? cur : ws });
+      renderCustomRows({
+        primaries: keep,
+        names: keepNames,
+        weights: (cur && cur.length === keep.length) ? cur : ws
+      });
       syncYButtons();
-      if (customSpace && state.primary === CUSTOM_SLUG) showActualWhite(customSpace);
-      setStatus(T('直接输入 Y：白点由 Y 决定，旁边的「实际白点」是结果',
-        'Y entered directly: the Y values decide the white point, shown next to them'));
+      setStatus(T('全手动输入 Y：参考白单独选，不约束各基色 Y',
+        'Manual Y (free): the reference white is chosen separately and does not constrain primary Y'));
       return;
     }
-    renderCustomRows({ primaries: keep, weights: ws });
+    renderCustomRows({ primaries: keep, names: keepNames, weights: ws });
     syncYButtons();
     if (state.primary === CUSTOM_SLUG) {
       /* 切回按白点分配：立刻按白点重新解 Y，否则体积还停在手填值上 */
-      applyCustom();
+      applyCustom({ resetSplit: true });
     }
   });
 
-  /* 选哪个基色做固定项：滑块吸附到它当前解出的 Y 上，再按新范围拖动 */
-  bind('vol-custom-pinkey', 'change', function () {
-    refreshPinRange(true);
-    if (pinState()) applyCustom({ live: true });
-  });
-
-  bind('vol-custom-pinval', 'input', function () {
-    updatePinRead();
-    applyCustom({ live: true });
-  });
-  bind('vol-custom-pinval', 'change', function () {
-    updatePinRead();
-    applyCustom({ live: false });
-  });
-
-  /* 理想示例：sRGB 三基色；再加一个色度等于白点的 W，用来对比两种「增加 W」 */
-  function loadExample(list, white) {
+  /* 理想示例：默认 sRGB 三基色；再加一个色度等于白点的 W，用来对比两种「增加 W」 */
+  function loadExample(list, white, extra) {
+    extra = extra || {};
+    lockedRows.clear();
+    if (state.custom) {
+      state.custom.autoWeights = null;
+      state.custom.pin = null;
+    }
     var nEl = document.getElementById('vol-custom-n');
-    if (nEl) nEl.value = String(Math.max(3, Math.min(8, list.length)));
+    if (nEl) nEl.value = String(Math.max(1, Math.min(8, list.length)));
     var modeEl = document.getElementById('vol-custom-ymode');
-    if (modeEl) modeEl.value = 'auto';
+    if (modeEl) modeEl.value = extra.mode === 'manual' ? 'manual' : 'auto';
+    syncNMode();
     var wx = document.getElementById('vol-custom-wx');
     var wy = document.getElementById('vol-custom-wy');
     if (wx) wx.value = white[0].toFixed(4);
     if (wy) wy.value = white[1].toFixed(4);
+    var wyv = document.getElementById('vol-custom-wyv');
+    if (wyv) wyv.value = Number(isFinite(extra.whiteY) && extra.whiteY > 0 ? extra.whiteY : 1).toFixed(4);
     var pre = document.getElementById('vol-custom-wpreset');
-    if (pre) pre.value = matchPreset(white);
-    var sel = document.getElementById('vol-custom-pinkey');
-    if (sel) sel.value = '';
-    renderCustomRows({ primaries: list });
+    if (pre) pre.value = (extra.refWhiteMode === 'sum' && yMode() === 'manual') ? 'sum' : matchPreset(white);
+    renderCustomRows({ primaries: list, names: extra.names || null, weights: extra.weights || null });
     syncYButtons();
-    applyCustom();
+    applyCustom({ resetSplit: true });
   }
   bind('vol-custom-ex-rgb', 'click', function (e) {
     e.preventDefault();
-    loadExample([[0.640, 0.330], [0.300, 0.600], [0.150, 0.060]], [0.3127, 0.3290]);
+    loadExample([[0.640, 0.330], [0.300, 0.600], [0.150, 0.060]], [0.3127, 0.3290], {
+      names: ['R', 'G', 'B']
+    });
   });
   bind('vol-custom-ex-rgbw', 'click', function (e) {
     e.preventDefault();
-    loadExample([[0.640, 0.330], [0.300, 0.600], [0.150, 0.060], [0.3127, 0.3290]], [0.3127, 0.3290]);
+    loadExample([[0.640, 0.330], [0.300, 0.600], [0.150, 0.060], [0.3127, 0.3290]], [0.3127, 0.3290], {
+      names: ['R', 'G', 'B', 'W']
+    });
+  });
+  bind('vol-custom-ex-1p', 'click', function (e) {
+    e.preventDefault();
+    loadExample([[0.1702, 0.7965]], [0.3127, 0.3290], {
+      mode: 'manual', weights: [1], refWhiteMode: 'custom', whiteY: 1, names: ['532nm']
+    });
+  });
+  bind('vol-custom-ex-2p', 'click', function (e) {
+    e.preventDefault();
+    loadExample([[0.4599, 0.4106], [0.3127, 0.3290]], [0.3127, 0.3290], {
+      mode: 'manual', weights: [0.5, 0.5], refWhiteMode: 'custom', whiteY: 1, names: ['2700K', '6500K']
+    });
   });
 
-  /* 基色数量变化：保留已有行的坐标 */
+  /* 基色数量变化：保留已有行的坐标与名称；新增行自动命名；<3 个时自动落到全手动口径 */
   bind('vol-custom-n', 'change', function () {
+    lockedRows.clear();
+    if (state.custom) {
+      state.custom.autoWeights = null;
+      state.custom.pin = null;
+    }
     var rows = readCustomRows();
-    var keep = rows.filter(isCoord).map(function (p) { return [p.x, p.y]; });
-    var weights = autoYOn() ? null : rows.filter(isCoord).map(function (p) { return p.Y; });
-    renderCustomRows({ primaries: keep, weights: weights });
+    var valid = rows.filter(isCoord);
+    var keep = valid.map(function (p) { return [p.x, p.y]; });
+    var keepNames = valid.map(function (p) { return p.name || undefined; });
+    syncNMode();
+    var weights = autoYOn() ? null : valid.map(function (p) { return p.Y; });
+    renderCustomRows({ primaries: keep, names: keepNames, weights: weights });
     syncYButtons();
+    applyCustom({ resetSplit: autoYOn() });
   });
 
-  /* 白点预设 ↔ 手填 */
+  /* 白点预设 ↔ 自定义 / 基色全开：改动即刻重算，不需要点应用按钮 */
   bind('vol-custom-wpreset', 'change', function (e) {
-    var p = WHITE_PRESETS[e.target.value];
+    var val = e.target.value;
+    if (val === 'sum') {
+      syncWhiteControls();
+      applyCustom();
+      return;
+    }
+    if (val === 'custom') {
+      syncWhiteControls();
+      return;
+    }
+    var p = WHITE_PRESETS[val];
     if (!p) return;
     var wx = document.getElementById('vol-custom-wx');
     var wy = document.getElementById('vol-custom-wy');
     if (wx) wx.value = p[0].toFixed(4);
     if (wy) wy.value = p[1].toFixed(4);
+    syncWhiteControls();
+    if (autoYOn()) lockedRows.clear();
+    applyCustom({ resetSplit: autoYOn() });
   });
   ['vol-custom-wx', 'vol-custom-wy'].forEach(function (id) {
     bind(id, 'input', function () {
       var pre = document.getElementById('vol-custom-wpreset');
-      if (!pre) return;
-      var wx = parseFloat(document.getElementById('vol-custom-wx').value);
-      var wy = parseFloat(document.getElementById('vol-custom-wy').value);
-      pre.value = matchPreset([wx, wy]);
+      if (pre) {
+        var wx = parseFloat(document.getElementById('vol-custom-wx').value);
+        var wy = parseFloat(document.getElementById('vol-custom-wy').value);
+        pre.value = matchPreset([wx, wy]);
+      }
+      if (autoYOn()) lockedRows.clear();
+      applyCustom({ live: true, resetSplit: autoYOn() });
+    });
+    bind(id, 'change', function () {
+      if (autoYOn()) lockedRows.clear();
+      applyCustom({ live: true, commit: true, resetSplit: autoYOn() });
     });
   });
+  bind('vol-custom-wyv', 'input', function () {
+    if (yMode() === 'manual' && refWhiteMode() === 'custom') applyCustom({ live: true });
+  });
+  bind('vol-custom-wyv', 'change', function () {
+    if (yMode() === 'manual' && refWhiteMode() === 'custom') applyCustom({ live: true, commit: true });
+  });
 
-  /* 从文本批量填入 */
+  /* 从文本批量填入：填入后即刻重算生效 */
   bind('vol-custom-parse', 'click', function (e) {
     e.preventDefault();
+    lockedRows.clear();
+    if (state.custom) {
+      state.custom.autoWeights = null;
+      state.custom.pin = null;
+    }
     var tEl = document.getElementById('vol-custom-primaries');
     var parsed = geom.parsePrimaries(tEl ? tEl.value : '');
-    if (parsed.primaries.length < 3) {
+    if (parsed.primaries.length < 1) {
       setStatus(T('文本里没有足够的合法基色', 'Not enough valid primaries in text'));
       return;
     }
     var nEl = document.getElementById('vol-custom-n');
-    if (nEl) nEl.value = String(Math.max(3, Math.min(8, parsed.primaries.length)));
-    renderCustomRows({ primaries: parsed.primaries });
-    setStatus(T('已从文本填入 ' + parsed.primaries.length + ' 个基色，点「应用」生效',
-      'Filled ' + parsed.primaries.length + ' primaries from text; click Apply to commit'));
+    if (nEl) nEl.value = String(Math.max(1, Math.min(8, parsed.primaries.length)));
+    syncNMode();
+    var names = (parsed.names || []).map(function (nm) { return nm || undefined; });
+    renderCustomRows({ primaries: parsed.primaries, names: names });
+    syncYButtons();
+    applyCustom({ resetSplit: autoYOn() });
   });
 
   var refSel = bind('vol-ref', 'change', function (e) {
@@ -1925,6 +2555,9 @@
     if (state.layers.locus && LOCUS3D && LOCUS3D.points) {
       addItem('is-locus', T('光谱轨迹', 'Spectral locus'));
     }
+    if (state.coord === 'xyy' && state.xyFloor && LOCUS3D && LOCUS3D.points) {
+      addItem('is-xy-floor', T('底部 1931 xy 马蹄形图', '1931 xy floor'));
+    }
   }
 
   bind('vol-coord', 'change', function (e) {
@@ -1977,6 +2610,9 @@
       lumBox.hidden = !(camLike || state.coord === 'ictcp' || state.coord === 'jzazbz' ||
         state.coord === 'ycbcr2020');
     }
+    // 底部 1931 xy 马蹄形只在 xyY 的 Y = 0 平面上有意义
+    var xyFloorWrap = document.querySelector('[data-vol-xy-floor]');
+    if (xyFloorWrap) xyFloorWrap.hidden = state.coord !== 'xyy';
   }
 
   bind('vol-grid', 'change', function (e) {
@@ -2003,10 +2639,24 @@
     rebuild({ lockCamera: true });
   });
 
+  /* 底部马蹄形开关：只改「画不画」，取景框本来就包含光谱轨迹的 xy 范围，
+     且 padBox 把 Y = 0 纳入了纵轴，所以锁死相机，画面原地不动。 */
+  bind('vol-xy-floor', 'change', function (e) {
+    state.xyFloor = e.target.checked;
+    rebuild({ lockCamera: true });
+    persistState();
+  });
+
   bind('vol-auto', 'change', function (e) {
     state.auto = e.target.checked;
     lastTime = 0;
     requestRender();
+  });
+
+  bind('vol-rh', 'change', function (e) {
+    state.rightHanded = e.target.checked;
+    rebuild({ lockCamera: true });
+    persistState();
   });
 
   bind('vol-reset', 'click', function (e) { e.preventDefault(); resetView(); });
@@ -2022,6 +2672,8 @@
       proj: state.proj,
       lay: enabledLayers(),
       ref: state.ref,
+      xyf: state.xyFloor ? '1' : '0',
+      rh: state.rightHanded ? '1' : '0',
       mp: (state.primary === CUSTOM_SLUG || state.ref === CUSTOM_SLUG) && state.custom
         ? geom.encodeMulti(state.custom) : '',
       lum: String(LUM),
@@ -2038,6 +2690,8 @@
     state.proj = q.proj;
     setLayers(q.lay);
     state.ref = q.ref || '';
+    state.xyFloor = q.xyf === '1';
+    state.rightHanded = q.rh === '1';
     LUM = parseFloat(q.lum) || 100;
     COND.surround = q.sur || 'average';
     COND.laFactor = parseFloat(q.la) || 0.2;
@@ -2079,7 +2733,12 @@
       var el = document.getElementById('vol-ov-' + key);
       if (el) el.checked = !!state.layers[key];
     });
+    var xyfEl = document.getElementById('vol-xy-floor');
+    if (xyfEl) xyfEl.checked = !!state.xyFloor;
+    var rhEl = document.getElementById('vol-rh');
+    if (rhEl) rhEl.checked = !!state.rightHanded;
 
+    lockedRows.clear();
     updateCoordNote();
     updateCondVisibility();
     if (state.custom && customSpace) {
@@ -2087,13 +2746,16 @@
          但面板必须给出这一版色体实际用的分配，否则看起来像还没算过 */
       fillCustomPanel({
         primaries: state.custom.primaries,
+        names: state.custom.names,
         white: state.custom.white,
+        whiteY: state.custom.whiteY,
+        refWhiteMode: state.custom.refWhiteMode,
         weights: customSpace.weights || null,
         pin: state.custom.pin
       }, state.custom.weights ? 'manual' : 'auto');
       if (state.primary === CUSTOM_SLUG) {
         setStatus(customStatusText(state.custom.primaries, customSpace,
-          state.custom.weights ? 'manual' : 'auto', state.custom.pin, ''));
+          yMode(), state.custom.pin, ''));
       } else {
         setStatus('');
       }
@@ -2133,6 +2795,8 @@
     coord: { type: 'string', values: coordSel ? Array.prototype.map.call(coordSel.options, function (o) { return o.value; }) : ['lab'], default: 'lab' },
     proj: { type: 'string', values: ['persp', 'ortho'], default: 'ortho' },
     lay: { type: 'list', values: LAYER_KEYS, default: ['locus'], allowEmpty: true },
+    xyf: { type: 'string', values: ['0', '1'], default: '0' },
+    rh: { type: 'string', values: ['0', '1'], default: '0' },
     mp: { type: 'string', default: '' },
     ref: {
       type: 'string',

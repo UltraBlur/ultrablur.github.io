@@ -12,7 +12,7 @@
 {{ $catIndex := site.GetPage (printf "%scat" $prefix) }}
 {{ $inCat := and $catIndex (or (eq $current $catIndex.RelPermalink) (hasPrefix $current $catIndex.RelPermalink)) }}
 {{/* 各模块条目数：与下面实际渲染的链接数一一对应，供折叠时显示 */}}
-{{ $toolSlugs := slice "gamut-volume" "compare" "transfer" "inspector" "smpte" "drt" }}
+{{ $toolSlugs := slice "gamut-volume" "compare" "transfer" "inspector" "cmf" "smpte" "transform-gen" "drt" }}
 {{ $toolsCount := 0 }}
 {{ with site.GetPage (printf "%stools" $prefix) }}{{ $toolsCount = add $toolsCount 1 }}{{ end }}
 {{ range $toolSlugs }}{{ if site.GetPage (printf "%stools/%s" $prefix .) }}{{ $toolsCount = add $toolsCount 1 }}{{ end }}{{ end }}

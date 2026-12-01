@@ -59,6 +59,7 @@ function createEnv(initialSearch = '', lang = 'zh') {
       },
       setAttribute(k, v) { this.attributes[k] = String(v); },
       getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k) ? this.attributes[k] : null; },
+      removeAttribute(k) { delete this.attributes[k]; },
       appendChild(c) {
         if (typeof c === 'string') { this._text += c; return c; }
         if (c && c.nodeType === 3) { this._text += c.textContent; return c; }
@@ -186,28 +187,40 @@ function createEnv(initialSearch = '', lang = 'zh') {
   const coordNote = makeEl('p', 'vol-coord-note'); coordNote.setAttribute('data-vol-coord-note', '1'); coordNote.hidden = true; host.appendChild(coordNote);
 
   const customPanel = makeEl('div'); customPanel.setAttribute('data-vol-custom', '1'); customPanel.hidden = true; host.appendChild(customPanel);
+  addSelect('vol-custom-n', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5'], ['6', '6'], ['7', '7'], ['8', '8']], '4');
   addSelect('vol-custom-ymode', [['auto', 'auto'], ['manual', 'manual']], 'auto');
-  addSelect('vol-custom-n', [['3', '3'], ['4', '4'], ['5', '5'], ['6', '6']], '4');
   const wg = makeEl('span'); wg.setAttribute('data-vol-white-group', '1'); customPanel.appendChild(wg);
-  addSelect('vol-custom-wpreset', [['d65', 'D65'], ['d50', 'D50'], ['dci', 'DCI'], ['c', 'C'], ['custom', 'custom']], 'd65');
-  const wx = makeEl('input', 'vol-custom-wx'); wx.value = '0.3127'; customPanel.appendChild(wx);
-  const wy = makeEl('input', 'vol-custom-wy'); wy.value = '0.3290'; customPanel.appendChild(wy);
-  const aw = makeEl('span'); aw.setAttribute('data-vol-actual-white', '1'); customPanel.appendChild(aw);
-  const normBtn = makeEl('button', 'vol-custom-normalize'); customPanel.appendChild(normBtn);
-  const pinWrap = makeEl('details'); pinWrap.setAttribute('data-vol-pin', '1'); customPanel.appendChild(pinWrap);
-  addSelect('vol-custom-pinkey', [], '');
-  const pinRange = makeEl('span'); pinRange.setAttribute('data-vol-pin-range', '1'); pinRange.hidden = true; customPanel.appendChild(pinRange);
-  const pinVal = makeEl('input', 'vol-custom-pinval'); pinVal.value = '0'; pinRange.appendChild(pinVal);
-  const pinRead = makeEl('span'); pinRead.setAttribute('data-vol-pinread', '1'); pinRange.appendChild(pinRead);
+  const wLabel = makeEl('span'); wLabel.setAttribute('data-vol-white-label', '1'); wLabel.textContent = '目标白点'; wg.appendChild(wLabel);
+  const wpresetSel = addSelect('vol-custom-wpreset', [
+    ['d65', 'D65'], ['d50', 'D50'], ['dci', 'DCI'], ['c', 'C'], ['sum', '基色全开（W = Σ）'], ['custom', '自定义…']
+  ], 'd65');
+  wg.appendChild(wpresetSel);
+  const sumOpt = wpresetSel.options.find((o) => o.value === 'sum');
+  sumOpt.setAttribute('data-vol-sum-opt', '1');
+  sumOpt.hidden = true;
+  sumOpt.disabled = true;
+  const whiteXyWrap = makeEl('span'); whiteXyWrap.setAttribute('data-vol-white-xy', '1'); whiteXyWrap.hidden = true; wg.appendChild(whiteXyWrap);
+  const wx = makeEl('input', 'vol-custom-wx'); wx.value = '0.3127'; whiteXyWrap.appendChild(wx);
+  const wy = makeEl('input', 'vol-custom-wy'); wy.value = '0.3290'; whiteXyWrap.appendChild(wy);
+  const whiteYWrap = makeEl('label'); whiteYWrap.setAttribute('data-vol-white-y-wrap', '1'); whiteYWrap.hidden = true; wg.appendChild(whiteYWrap);
+  const wyv = makeEl('input', 'vol-custom-wyv'); wyv.value = '1.0000'; whiteYWrap.appendChild(wyv);
   const rowsEl = makeEl('div', 'vol-custom-rows'); customPanel.appendChild(rowsEl);
-  const applyBtn = makeEl('button', 'vol-custom-apply'); customPanel.appendChild(applyBtn);
+  const resetSplitBtn = makeEl('button', 'vol-custom-reset-split'); resetSplitBtn.hidden = true; customPanel.appendChild(resetSplitBtn);
+  const normBtn = makeEl('button', 'vol-custom-normalize'); normBtn.hidden = true; customPanel.appendChild(normBtn);
   const statusEl = makeEl('span'); statusEl.setAttribute('data-vol-custom-status', '1'); customPanel.appendChild(statusEl);
   const primTa = makeEl('textarea', 'vol-custom-primaries'); customPanel.appendChild(primTa);
+  const exRgbBtn = makeEl('button', 'vol-custom-ex-rgb'); customPanel.appendChild(exRgbBtn);
+  const exRgbwBtn = makeEl('button', 'vol-custom-ex-rgbw'); customPanel.appendChild(exRgbwBtn);
+  const ex1pBtn = makeEl('button', 'vol-custom-ex-1p'); customPanel.appendChild(ex1pBtn);
+  const ex2pBtn = makeEl('button', 'vol-custom-ex-2p'); customPanel.appendChild(ex2pBtn);
+  const parseBtn = makeEl('button', 'vol-custom-parse'); customPanel.appendChild(parseBtn);
 
   const gridChk = makeEl('input', 'vol-grid'); gridChk.checked = true; host.appendChild(gridChk);
   const ptrChk = makeEl('input', 'vol-ov-pointer'); ptrChk.checked = false; host.appendChild(ptrChk);
   const munChk = makeEl('input', 'vol-ov-munsell'); munChk.checked = false; host.appendChild(munChk);
   const locChk = makeEl('input', 'vol-ov-locus'); locChk.checked = true; host.appendChild(locChk);
+  const xyfWrap = makeEl('label'); xyfWrap.setAttribute('data-vol-xy-floor', '1'); xyfWrap.hidden = true; host.appendChild(xyfWrap);
+  const xyfChk = makeEl('input', 'vol-xy-floor'); xyfChk.checked = false; xyfWrap.appendChild(xyfChk);
   const ptsWrap = makeEl('div'); ptsWrap.setAttribute('data-vol-points', '1'); ptsWrap.hidden = true; host.appendChild(ptsWrap);
   const ptsChk = makeEl('input', 'vol-points'); ptsChk.checked = false; ptsWrap.appendChild(ptsChk);
   addSelect('vol-ref', [['', '无'], ['primaries-srgb-rec709', 'sRGB / Rec.709'], ['primaries-rec2020', 'Rec.2020'], ['custom-multi', '自定义多基色']], '');
@@ -217,6 +230,7 @@ function createEnv(initialSearch = '', lang = 'zh') {
   addSelect('vol-bg', [['0.1', '10%'], ['0.2', '20%'], ['0.4', '40%']], '0.2');
   addSelect('vol-proj', [['persp', 'Perspective'], ['ortho', 'Orthographic']], 'ortho');
   const autoChk = makeEl('input', 'vol-auto'); autoChk.checked = false; host.appendChild(autoChk);
+  const rhChk = makeEl('input', 'vol-rh'); rhChk.checked = false; host.appendChild(rhChk);
   const topBtn = makeEl('button', 'vol-top'); host.appendChild(topBtn);
   const resetBtn = makeEl('button', 'vol-reset'); host.appendChild(resetBtn);
 
@@ -232,6 +246,7 @@ function createEnv(initialSearch = '', lang = 'zh') {
     getAttribLocation() { return 0; }, getUniformLocation() { return {}; },
     createBuffer() { return {}; }, bindBuffer() {}, bufferData() {}, viewport() {},
     clearColor() {}, clear() {}, enable() {}, disable() {}, depthFunc() {}, cullFace() {},
+    depthMask() {},
     blendFunc() {}, useProgram() {}, uniformMatrix4fv() {}, uniform1f() {},
     enableVertexAttribArray() {}, disableVertexAttribArray() {}, vertexAttribPointer() {},
     vertexAttrib4fv() {}, drawElements() {}, drawArrays() {}
@@ -302,6 +317,7 @@ function createEnv(initialSearch = '', lang = 'zh') {
   return {
     el: (id) => elementsById.get(id),
     canvas,
+    labelsEl,
     legendEl,
     coordNote,
     lumWrap,
@@ -322,15 +338,19 @@ function createEnv(initialSearch = '', lang = 'zh') {
 }
 
 /* ---------- 1. E: 点击应用只触发一次重建与写回 ---------- */
+/* ---------- 1. E: 切换白点预设即时生效，且只触发一次重建与写 URL ---------- */
 {
   const env = createEnv();
   env.el('vol-space').value = 'custom-multi';
   env.el('vol-space').dispatchEvent({ type: 'change', target: env.el('vol-space') });
   env.resetCounters();
-  env.el('vol-custom-apply').dispatchEvent({ type: 'click' });
+  env.el('vol-custom-wpreset').value = 'd50';
+  env.el('vol-custom-wpreset').dispatchEvent({ type: 'change', target: env.el('vol-custom-wpreset') });
   const c = env.getCounts();
-  ok('E：点一次应用只触发一次 buildMultiSurface', c.buildMultiCalls === 1, JSON.stringify(c));
-  ok('E：点一次应用只触发一次 replaceState', c.replaceCount === 1, JSON.stringify(c));
+  ok('E：切换白点预设即时触发一次 buildMultiSurface', c.buildMultiCalls === 1, JSON.stringify(c));
+  ok('E：切换白点预设即时触发一次 replaceState 并写入 D50',
+    c.replaceCount === 1 && new URL(env.getUrl()).searchParams.get('mp').includes('0.3457,0.3585'),
+    env.getUrl());
 }
 
 /* ---------- 2. B: 非法手填负权重 / 全零 / 三点重合不应用，保留上次有效绘图 ---------- */
@@ -350,23 +370,23 @@ function createEnv(initialSearch = '', lang = 'zh') {
     r.querySelector('[data-y]').value = String(goodP[i][1]);
     r.querySelector('[data-yv]').value = String(goodP[i][2]);
   });
-  env.el('vol-custom-apply').dispatchEvent({ type: 'click' });
+  rows[2].querySelector('[data-yv]').dispatchEvent({ type: 'change', target: rows[2].querySelector('[data-yv]') });
   const goodUrl = env.getUrl();
-  ok('B：合法手动 ΣY=1.4 应用成功', env.statusEl.textContent.includes('ΣY = 1.400'), env.statusEl.textContent);
+  ok('B：合法手动 ΣY=1.4 即时生效', env.statusEl.textContent.includes('ΣY = 1.400'), env.statusEl.textContent);
 
-  // 填入负值 [-0.1, 0.7, 0.4]（applyCustom 重绘过表格，需重新取行）
+  // 填入负值 [-0.1, 0.7, 0.4]
   let rows2 = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
   rows2[0].querySelector('[data-yv]').value = '-0.1';
   rows2[1].querySelector('[data-yv]').value = '0.7';
   rows2[2].querySelector('[data-yv]').value = '0.4';
   env.resetCounters();
-  env.el('vol-custom-apply').dispatchEvent({ type: 'click' });
+  rows2[0].querySelector('[data-yv]').dispatchEvent({ type: 'change', target: rows2[0].querySelector('[data-yv]') });
   ok('B：手填负 Y 被拒绝并提示未应用', env.statusEl.textContent.includes('未应用'), env.statusEl.textContent);
   ok('B：手填负 Y 不重建、不覆盖 URL', env.getCounts().buildMultiCalls === 0 && env.getUrl() === goodUrl);
 
   // 填入全零 [0, 0, 0]
   rows2.forEach((r) => { r.querySelector('[data-yv]').value = '0'; });
-  env.el('vol-custom-apply').dispatchEvent({ type: 'click' });
+  rows2[0].querySelector('[data-yv]').dispatchEvent({ type: 'change', target: rows2[0].querySelector('[data-yv]') });
   ok('B：全零 Y 被拒绝并提示未应用', env.statusEl.textContent.includes('未应用') && env.getUrl() === goodUrl, env.statusEl.textContent);
 
   // 填入三点重合 (0.3, 0.3)
@@ -375,7 +395,7 @@ function createEnv(initialSearch = '', lang = 'zh') {
   const autoUrl = env.getUrl();
   rows2 = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
   rows2.forEach((r) => { r.querySelector('[data-x]').value = '0.3'; r.querySelector('[data-y]').value = '0.3'; });
-  env.el('vol-custom-apply').dispatchEvent({ type: 'click' });
+  rows2[0].querySelector('[data-x]').dispatchEvent({ type: 'change', target: rows2[0].querySelector('[data-x]') });
   ok('B：三点重合被拒绝并保留原 URL', env.statusEl.textContent.includes('未应用') && env.getUrl() === autoUrl, env.statusEl.textContent);
 }
 
@@ -402,7 +422,7 @@ function createEnv(initialSearch = '', lang = 'zh') {
   const rows = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
   const wide = [[0.70, 0.29], [0.16, 0.80], [0.12, 0.05]];
   rows.forEach((r, i) => { r.querySelector('[data-x]').value = String(wide[i][0]); r.querySelector('[data-y]').value = String(wide[i][1]); });
-  env.el('vol-custom-apply').dispatchEvent({ type: 'click' });
+  rows[2].querySelector('[data-x]').dispatchEvent({ type: 'change', target: rows[2].querySelector('[data-x]') });
   env.el('vol-space').value = 'primaries-srgb-rec709';
   env.el('vol-space').dispatchEvent({ type: 'change', target: env.el('vol-space') });
   env.el('vol-ref').value = 'custom-multi';
@@ -545,6 +565,422 @@ function createEnv(initialSearch = '', lang = 'zh') {
   ok('键盘：方向键旋转与 + 键放大生效',
     afterK.yaw > beforeK.yaw && afterK.zoom > beforeK.zoom,
     `yaw ${beforeK.yaw}->${afterK.yaw}, zoom ${beforeK.zoom}->${afterK.zoom}`);
+}
+
+/* ---------- 7. xyY 底部 1931 xy 马蹄形图：显隐、联动、URL 往返 ---------- */
+{
+  const env = createEnv();
+  env.flushRaf(16);
+  const wrap = env.windowMock.document.querySelector('[data-vol-xy-floor]');
+  const legend = () => env.legendEl.children.map((li) => li.textContent).join(' | ');
+  ok('马蹄形：默认 Lab 下控件隐藏', wrap.hidden === true);
+  ok('马蹄形：默认 Lab 下没有图例条目', !legend().includes('马蹄形'), legend());
+
+  const setCoord = (coord) => {
+    env.el('vol-coord').value = coord;
+    env.el('vol-coord').dispatchEvent({ type: 'change', target: env.el('vol-coord') });
+  };
+  setCoord('xyy');
+  ok('马蹄形：切到 xyY 后控件出现', wrap.hidden === false);
+  ok('马蹄形：xyY 下未勾选时没有图例条目', !legend().includes('马蹄形'), legend());
+
+  const before = env.windowMock.__volState();
+  env.el('vol-xy-floor').checked = true;
+  env.el('vol-xy-floor').dispatchEvent({ type: 'change', target: env.el('vol-xy-floor') });
+  env.flushRaf(32);
+  const after = env.windowMock.__volState();
+  ok('马蹄形：勾选后图例出现条目', legend().includes('底部 1931 xy 马蹄形图'), legend());
+  ok('马蹄形：勾选写入 URL xyf=1', new URL(env.getUrl()).searchParams.get('xyf') === '1', env.getUrl());
+  ok('马蹄形：勾选不改变相机参数',
+    near(after.fitDist, before.fitDist, 1e-9) && near(after.fitHalfH, before.fitHalfH, 1e-9) &&
+    near(after.dist, before.dist, 1e-9) && near(after.zoom, before.zoom, 1e-9),
+    `before=${JSON.stringify(before)} after=${JSON.stringify(after)}`);
+
+  setCoord('lab');
+  ok('马蹄形：切回 Lab 控件隐藏且条目消失', wrap.hidden === true && !legend().includes('马蹄形'), legend());
+  setCoord('xyy');
+  ok('马蹄形：状态保留——切回 xyY 自动恢复条目',
+    wrap.hidden === false && legend().includes('底部 1931 xy 马蹄形图'), legend());
+
+  const cold = createEnv('?coord=xyy&xyf=1');
+  cold.flushRaf(16);
+  const coldLegend = cold.legendEl.children.map((li) => li.textContent).join(' | ');
+  ok('马蹄形：?coord=xyy&xyf=1 冷启动自动勾选',
+    cold.el('vol-xy-floor').checked === true && cold.windowMock.document.querySelector('[data-vol-xy-floor]').hidden === false);
+  ok('马蹄形：冷启动图例可见', coldLegend.includes('底部 1931 xy 马蹄形图'), coldLegend);
+
+  const coldLab = createEnv('?coord=lab&xyf=1');
+  ok('马蹄形：非 xyY 下即使 xyf=1 控件仍隐藏',
+    coldLab.windowMock.document.querySelector('[data-vol-xy-floor]').hidden === true);
+}
+
+/* ---------- 8. 纵深轴手性开关（vol-rh）：默认 2D 对齐、切换锁相机、URL 往返 ---------- */
+{
+  const env = createEnv();
+  env.flushRaf(16);
+  ok('纵深轴：默认未勾选（2D 俯视对齐）', env.el('vol-rh').checked === false);
+  const before = env.windowMock.__volState();
+  env.el('vol-rh').checked = true;
+  env.el('vol-rh').dispatchEvent({ type: 'change', target: env.el('vol-rh') });
+  env.flushRaf(32);
+  const after = env.windowMock.__volState();
+  ok('纵深轴：勾选写入 URL rh=1', new URL(env.getUrl()).searchParams.get('rh') === '1', env.getUrl());
+  ok('纵深轴：切换不改变相机参数',
+    near(after.yaw, before.yaw, 1e-9) && near(after.pitch, before.pitch, 1e-9) &&
+    near(after.dist, before.dist, 1e-9) && near(after.zoom, before.zoom, 1e-9));
+
+  const cold = createEnv('?coord=xyy&rh=1');
+  cold.flushRaf(16);
+  ok('纵深轴：?rh=1 冷启动自动勾选', cold.el('vol-rh').checked === true);
+}
+
+
+/* ---------- 8. 1/2 基色、参考白模式与 Yw ---------- */
+{
+  const env = createEnv();
+  env.el('vol-space').value = 'custom-multi';
+  env.el('vol-space').dispatchEvent({ type: 'change', target: env.el('vol-space') });
+  const modeSel = env.el('vol-custom-ymode');
+  const autoOpt = modeSel.options.find((o) => o.value === 'auto');
+  const nSel = env.el('vol-custom-n');
+  const setN = (v) => { nSel.value = v; nSel.dispatchEvent({ type: 'change', target: nSel }); };
+
+  ok('N 切换：4 基色时 auto 可选', autoOpt.disabled === false, String(autoOpt.disabled));
+  /* 清空 Y，验证 <3 基色时的手动兜底填 1/N */
+  env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri').forEach((r) => {
+    r.querySelector('[data-yv]').value = '';
+  });
+  setN('1');
+  ok('N=1：自动切到全手动并禁用 auto', modeSel.value === 'manual' && autoOpt.disabled === true,
+    `${modeSel.value} / ${autoOpt.disabled}`);
+  const row1 = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri')[0];
+  ok('N=1：Y 默认 1/N', row1 && row1.querySelector('[data-yv]').value === '1.000000',
+    row1 && row1.querySelector('[data-yv]').value);
+
+  setN('2');
+  ok('N=2：仍为手动且 auto 仍禁用', modeSel.value === 'manual' && autoOpt.disabled === true);
+  setN('3');
+  ok('N=3：auto 恢复可选（当前口径不强制切回）', autoOpt.disabled === false && modeSel.value === 'manual');
+}
+
+{
+  const env = createEnv();
+  env.el('vol-space').value = 'custom-multi';
+  env.el('vol-space').dispatchEvent({ type: 'change', target: env.el('vol-space') });
+  const nSel = env.el('vol-custom-n');
+  const modeSel = env.el('vol-custom-ymode');
+  const wpreset = env.el('vol-custom-wpreset');
+  const sumOpt = wpreset.options.find((o) => o.value === 'sum');
+  const wLabel = env.windowMock.document.querySelector('[data-vol-white-label]');
+  const xyWrap = env.windowMock.document.querySelector('[data-vol-white-xy]');
+  const yWrap = env.windowMock.document.querySelector('[data-vol-white-y-wrap]');
+
+  ok('默认 auto/d65：标签为目标白点、sum 隐藏/禁用、xy 与 Yw 均隐藏',
+    wLabel.textContent === '目标白点' && sumOpt.hidden === true && sumOpt.disabled === true &&
+    xyWrap.hidden === true && yWrap.hidden === true,
+    `label=${wLabel.textContent} sum=${sumOpt.hidden}/${sumOpt.disabled} xy=${xyWrap.hidden} y=${yWrap.hidden}`);
+
+  wpreset.value = 'custom';
+  wpreset.dispatchEvent({ type: 'change', target: wpreset });
+  ok('auto 选 custom：展开 xy 输入框、Yw 仍隐藏', xyWrap.hidden === false && yWrap.hidden === true);
+
+  wpreset.value = 'd65';
+  wpreset.dispatchEvent({ type: 'change', target: wpreset });
+  ok('auto 选回 d65：xy 输入框收起', xyWrap.hidden === true);
+
+  // 切到 manual 后 sum 可用、标签切为参考白、Yw 展开
+  modeSel.value = 'manual'; modeSel.dispatchEvent({ type: 'change', target: modeSel });
+  ok('manual/d65：标签为参考白、sum 选项可见/可用、xy 隐藏、Yw 显示',
+    wLabel.textContent === '参考白' && sumOpt.hidden === false && sumOpt.disabled === false &&
+    xyWrap.hidden === true && yWrap.hidden === false && env.el('vol-custom-normalize').hidden === false);
+
+  wpreset.value = 'sum'; wpreset.dispatchEvent({ type: 'change', target: wpreset });
+  ok('manual 选 sum：xy 与 Yw 均隐藏', xyWrap.hidden === true && yWrap.hidden === true);
+  ok('manual 选 sum：状态栏标明 Σ', env.statusEl.textContent.includes('参考白 = 基色全开'), env.statusEl.textContent);
+
+  // 切回 auto 后 sum 隐藏/禁用且自动离开 sum
+  modeSel.value = 'auto'; modeSel.dispatchEvent({ type: 'change', target: modeSel });
+  ok('切回 auto：sum 隐藏/禁用且自动离开 sum',
+    sumOpt.hidden === true && sumOpt.disabled === true && wpreset.value !== 'sum' &&
+    wLabel.textContent === '目标白点' && yWrap.hidden === true,
+    `val=${wpreset.value} sum=${sumOpt.hidden}/${sumOpt.disabled}`);
+
+  // manual 下每行独立 Y 滑块：默认 0-1，拖动仅改当前行，输入 2.5 自动扩量程
+  nSel.value = '3'; nSel.dispatchEvent({ type: 'change', target: nSel });
+  modeSel.value = 'manual'; modeSel.dispatchEvent({ type: 'change', target: modeSel });
+  const mRows = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
+  ok('manual 模式：每行滑块可见且默认 max === 1，无联动 data-lo/hi',
+    mRows.every((r) => {
+      const rng = r.querySelector('[data-yrange]');
+      return rng.hidden === false && rng.disabled === false && rng.max === '1' &&
+        rng.getAttribute('data-lo') === null && rng.getAttribute('data-hi') === null;
+    }));
+  const yBefore0 = parseFloat(mRows[0].querySelector('[data-yv]').value);
+  const yBefore2 = parseFloat(mRows[2].querySelector('[data-yv]').value);
+  const rng1 = mRows[1].querySelector('[data-yrange]');
+  env.resetCounters();
+  rng1.value = '0.8';
+  rng1.dispatchEvent({ type: 'input', target: rng1 });
+  ok('manual 拖动第 2 行滑块 input：仅该行 Y 变为 0.8 且其余行不变，实时重算不写 URL',
+    near(parseFloat(mRows[1].querySelector('[data-yv]').value), 0.8, 1e-6) &&
+    near(parseFloat(mRows[0].querySelector('[data-yv]').value), yBefore0, 1e-6) &&
+    near(parseFloat(mRows[2].querySelector('[data-yv]').value), yBefore2, 1e-6) &&
+    env.getCounts().buildMultiCalls === 1 && env.getCounts().replaceCount === 0);
+  rng1.dispatchEvent({ type: 'change', target: rng1 });
+  ok('manual 拖动第 2 行滑块 change：写入 URL', env.getCounts().replaceCount === 1);
+
+  const yv0 = mRows[0].querySelector('[data-yv]');
+  const rng0 = mRows[0].querySelector('[data-yrange]');
+  yv0.value = '2.5';
+  yv0.dispatchEvent({ type: 'input', target: yv0 });
+  ok('manual 输入 Y=2.5：滑块 max 自动扩至 2.5 且 value 不被截断',
+    rng0.max === '2.5' && parseFloat(rng0.value) === 2.5,
+    `max=${rng0.max} val=${rng0.value}`);
+  yv0.dispatchEvent({ type: 'change', target: yv0 });
+  ok('manual 输入 Y=2.5 change：URL 写入 2.5000',
+    new URL(env.getUrl()).searchParams.get('mp').includes('2.5000'),
+    env.getUrl());
+}
+
+{
+  const env = createEnv();
+  env.el('vol-space').value = 'custom-multi';
+  env.el('vol-space').dispatchEvent({ type: 'change', target: env.el('vol-space') });
+  const nSel = env.el('vol-custom-n');
+  nSel.value = '1'; nSel.dispatchEvent({ type: 'change', target: nSel });
+  const row = () => env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri')[0];
+  row().querySelector('[data-x]').value = '0.1702';
+  row().querySelector('[data-y]').value = '0.7965';
+  row().querySelector('[data-yv]').value = '1';
+  row().querySelector('[data-yv]').dispatchEvent({ type: 'change', target: row().querySelector('[data-yv]') });
+  const urlOk = env.getUrl();
+
+  env.el('vol-custom-wyv').value = '0';
+  env.el('vol-custom-wyv').dispatchEvent({ type: 'change', target: env.el('vol-custom-wyv') });
+  ok('Yw：0 被拦截并保留上次绘图', env.statusEl.textContent.includes('未应用') && env.getUrl() === urlOk,
+    env.statusEl.textContent);
+
+  env.el('vol-custom-wyv').value = '2';
+  env.el('vol-custom-wyv').dispatchEvent({ type: 'change', target: env.el('vol-custom-wyv') });
+  ok('Yw=2：即时生效并写入 URL', new URL(env.getUrl()).searchParams.get('mp').includes(',2.0000'),
+    env.getUrl());
+  ok('Yw=2：状态栏写明参考白 Yw', env.statusEl.textContent.includes('Yw = 2.0000'), env.statusEl.textContent);
+}
+
+{
+  const oneSum = createEnv('?space=custom-multi&mp=0.1702,0.7965*sum*1');
+  ok('冷启动 sum/1 基色：基色数 = 1', oneSum.el('vol-custom-n').value === '1');
+  ok('冷启动 sum/1 基色：手动 + wpreset=sum',
+    oneSum.el('vol-custom-ymode').value === 'manual' && oneSum.el('vol-custom-wpreset').value === 'sum');
+  ok('冷启动 sum：xy 与 Yw 均隐藏',
+    oneSum.windowMock.document.querySelector('[data-vol-white-xy]').hidden === true &&
+    oneSum.windowMock.document.querySelector('[data-vol-white-y-wrap]').hidden === true);
+
+  const twoYw = createEnv('?space=custom-multi&mp=0.4599,0.4106_0.3127,0.3290*0.3127,0.3290,2*0.5,0.5');
+  ok('冷启动 2 基色 + Yw=2：基色数 = 2', twoYw.el('vol-custom-n').value === '2');
+  ok('冷启动 2 基色 + Yw=2：wpreset=d65、xy 隐藏、Yw 回填 2.0000',
+    twoYw.el('vol-custom-wpreset').value === 'd65' &&
+    twoYw.windowMock.document.querySelector('[data-vol-white-xy]').hidden === true &&
+    twoYw.el('vol-custom-wyv').value === '2.0000');
+  ok('冷启动 2 基色 + Yw=2：两行 Y 都是 0.5',
+    twoYw.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri').map((r) => r.querySelector('[data-yv]').value)
+      .every((v) => v === '0.500000'));
+}
+
+/* ---------- 9. 批量粘贴 1/2 基色、auto 不足 3 合法行拦截、低维 xyY 下 K 标签 ---------- */
+{
+  const env = createEnv();
+  env.el('vol-space').value = 'custom-multi';
+  env.el('vol-space').dispatchEvent({ type: 'change', target: env.el('vol-space') });
+  const modeSel = env.el('vol-custom-ymode');
+  const autoOpt = modeSel.options.find((o) => o.value === 'auto');
+  const nSel = env.el('vol-custom-n');
+  const sumOpt = env.el('vol-custom-wpreset').options.find((o) => o.value === 'sum');
+
+  // 批量粘贴 1 个基色
+  env.el('vol-custom-primaries').value = 'G 0.1702 0.7965';
+  env.el('vol-custom-parse').dispatchEvent({ type: 'click' });
+  const rows1 = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
+  ok('批量粘贴 1 基色：N=1 且自动切到 manual',
+    nSel.value === '1' && modeSel.value === 'manual' && autoOpt.disabled === true && sumOpt.hidden === false,
+    `n=${nSel.value} mode=${modeSel.value} autoDis=${autoOpt.disabled}`);
+  ok('批量粘贴 1 基色：填入坐标与默认 Y=1',
+    rows1.length === 1 && rows1[0].querySelector('[data-x]').value === '0.1702' &&
+    rows1[0].querySelector('[data-yv]').value === '1.000000');
+
+  // 批量粘贴 2 个基色
+  env.el('vol-custom-primaries').value = 'P1 0.4599 0.4106\nP2 0.3127 0.3290';
+  env.el('vol-custom-parse').dispatchEvent({ type: 'click' });
+  const rows2 = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
+  ok('批量粘贴 2 基色：N=2 且自动切到 manual',
+    nSel.value === '2' && modeSel.value === 'manual' && autoOpt.disabled === true,
+    `n=${nSel.value} mode=${modeSel.value}`);
+  ok('批量粘贴 2 基色：两行默认 Y=0.5',
+    rows2.length === 2 && rows2.every((r) => r.querySelector('[data-yv]').value === '0.500000'));
+
+  // N=3, mode=auto 下仅 2 行合法坐标点应用，应被明确拦截并保留上次有效绘图
+  nSel.value = '3';
+  nSel.dispatchEvent({ type: 'change', target: nSel });
+  modeSel.value = 'auto';
+  modeSel.dispatchEvent({ type: 'change', target: modeSel });
+  const rows3 = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
+  rows3[0].querySelector('[data-x]').value = '0.64';
+  rows3[0].querySelector('[data-y]').value = '0.33';
+  rows3[1].querySelector('[data-x]').value = '0.30';
+  rows3[1].querySelector('[data-y]').value = '0.60';
+  rows3[2].querySelector('[data-x]').value = '0.15';
+  rows3[2].querySelector('[data-y]').value = '0.06';
+  rows3[2].querySelector('[data-y]').dispatchEvent({ type: 'change', target: rows3[2].querySelector('[data-y]') });
+  const validUrl = env.getUrl();
+
+  const rows3After = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
+  rows3After[2].querySelector('[data-x]').value = '0.9';
+  rows3After[2].querySelector('[data-y]').value = '0.9';
+  env.resetCounters();
+  rows3After[2].querySelector('[data-y]').dispatchEvent({ type: 'change', target: rows3After[2].querySelector('[data-y]') });
+  ok('auto 模式合法基色不足 3 个：被拦截提示并保留原 URL',
+    env.statusEl.textContent.includes('未应用') &&
+    env.statusEl.textContent.includes('至少需要 3 个合法基色') &&
+    env.getCounts().buildMultiCalls === 0 &&
+    env.getUrl() === validUrl,
+    env.statusEl.textContent);
+
+  // 低维 K 标签在 xyY 下存在，且 actualWhiteOf 正常输出
+  const low1Xyy = createEnv('?space=custom-multi&coord=xyy&mp=0.1702,0.7965*0.3127,0.3290*1');
+  const lbls1 = low1Xyy.labelsEl.children.map((el) => el.textContent).filter(Boolean);
+  ok('1 基色/xyY：顶点标签包含 K 与 P1', lbls1.includes('K') && lbls1.includes('P1'), lbls1.join(','));
+  ok('1 基色/手动：状态栏由 actualWhiteOf 正常写入 Σ (x, y) 与 ΣY',
+    low1Xyy.statusEl.textContent.includes('0.1702') && low1Xyy.statusEl.textContent.includes('ΣY = 1.000'),
+    low1Xyy.statusEl.textContent);
+
+  const low2Xyy = createEnv('?space=custom-multi&coord=xyy&mp=0.4599,0.4106_0.3127,0.3290*0.3127,0.3290*0.5,0.5');
+  const lbls2 = low2Xyy.labelsEl.children.map((el) => el.textContent).filter(Boolean);
+  ok('2 基色/xyY：顶点标签包含 K、P1、P2、Σ',
+    lbls2.includes('K') && lbls2.includes('P1') && lbls2.includes('P2') && lbls2.includes('Σ'),
+    lbls2.join(','));
+}
+
+/* ---------- 10. 行内联动 Y 滑块、锁通道、重置分配、通道命名与 *p / *a URL 冷启动 ---------- */
+{
+  const env = createEnv();
+  env.el('vol-space').value = 'custom-multi';
+  env.el('vol-space').dispatchEvent({ type: 'change', target: env.el('vol-space') });
+  const rows4 = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
+  ok('4 基色默认命名：R, G, B, C',
+    rows4.map((r) => r.querySelector('[data-name]').value).join(',') === 'R,G,B,C');
+  ok('4 基色 auto：行内滑块与重置按钮可见、锁按钮隐藏',
+    rows4.every((r) => r.querySelector('[data-yrange]').hidden === false && r.querySelector('[data-ylock]').hidden === true) &&
+    env.el('vol-custom-reset-split').hidden === false);
+
+  // 拖动第 4 行滑块（input 不重建 DOM、不写 URL；change 写 *a URL）
+  const rowRef = rows4[0];
+  const r3 = rows4[3].querySelector('[data-yrange]');
+  const lo3 = parseFloat(r3.getAttribute('data-lo'));
+  const hi3 = parseFloat(r3.getAttribute('data-hi'));
+  const targetY3 = (lo3 + hi3) / 2;
+  env.resetCounters();
+  r3.value = String(targetY3);
+  r3.dispatchEvent({ type: 'input', target: r3 });
+  const rowsAfterDrag = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
+  const ys4 = rowsAfterDrag.map((r) => parseFloat(r.querySelector('[data-yv]').value));
+  const sum4 = ys4.reduce((a, b) => a + b, 0);
+  ok('4 基色滑块联动：不重建 DOM 行、ΣY ≈ 1 且只写一次几何',
+    rowsAfterDrag[0] === rowRef && near(sum4, 1, 1e-4) && near(ys4[3], targetY3, 1e-3) &&
+    env.getCounts().buildMultiCalls === 1 && env.getCounts().replaceCount === 0,
+    `sum=${sum4.toFixed(6)} counts=${JSON.stringify(env.getCounts())}`);
+
+  r3.dispatchEvent({ type: 'change', target: r3 });
+  const mpUrl4 = new URL(env.getUrl()).searchParams.get('mp');
+  ok('4 基色滑块松手 change：URL 写入 *a 前缀', mpUrl4 && mpUrl4.includes('*a'), env.getUrl());
+
+  // N=3 auto 隐藏滑块与重置按钮且 Y 输入框 disabled
+  env.el('vol-custom-n').value = '3';
+  env.el('vol-custom-n').dispatchEvent({ type: 'change', target: env.el('vol-custom-n') });
+  const rows3 = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
+  ok('3 基色 auto：隐藏滑块、锁按钮与重置按钮且 Y 只读',
+    rows3.every((r) => r.querySelector('[data-yrange]').hidden === true &&
+      r.querySelector('[data-ylock]').hidden === true &&
+      r.querySelector('[data-yv]').disabled === true) &&
+    env.el('vol-custom-reset-split').hidden === true);
+
+  // 5 基色：锁 1 个通道再拖另一个通道
+  env.el('vol-custom-n').value = '5';
+  env.el('vol-custom-n').dispatchEvent({ type: 'change', target: env.el('vol-custom-n') });
+  const p5 = [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06], [0.3127, 0.3290], [0.068, 0.351]];
+  const p5Rows = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
+  p5Rows.forEach((r, i) => {
+    r.querySelector('[data-x]').value = String(p5[i][0]);
+    r.querySelector('[data-y]').value = String(p5[i][1]);
+  });
+  p5Rows[4].querySelector('[data-y]').dispatchEvent({ type: 'change', target: p5Rows[4].querySelector('[data-y]') });
+  const rows5 = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
+  ok('5 基色 auto：显示锁按钮', rows5.every((r) => r.querySelector('[data-ylock]').hidden === false));
+
+  const lockBtn3 = rows5[3].querySelector('[data-ylock]');
+  const lockedY3 = parseFloat(rows5[3].querySelector('[data-yv]').value);
+  lockBtn3.dispatchEvent({ type: 'click' });
+  ok('5 基色锁通道：最多锁 1 个，其余锁按钮禁用',
+    lockBtn3.getAttribute('aria-pressed') === 'true' &&
+    rows5[0].querySelector('[data-ylock]').disabled === true);
+
+  const r0 = rows5[0].querySelector('[data-yrange]');
+  const lo0 = parseFloat(r0.getAttribute('data-lo'));
+  const hi0 = parseFloat(r0.getAttribute('data-hi'));
+  const target0 = (lo0 + hi0) / 2;
+  r0.value = String(target0);
+  r0.dispatchEvent({ type: 'input', target: r0 });
+  r0.dispatchEvent({ type: 'change', target: r0 });
+  const ys5 = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri').map((r) => parseFloat(r.querySelector('[data-yv]').value));
+  const sum5 = ys5.reduce((a, b) => a + b, 0);
+  ok('5 基色锁一拖另一：被锁通道不变、ΣY ≈ 1 且 URL 含 *a',
+    near(ys5[3], lockedY3, 1e-6) && near(ys5[0], target0, 1e-3) && near(sum5, 1, 1e-4) &&
+    new URL(env.getUrl()).searchParams.get('mp').includes('*a'),
+    `y3=${ys5[3]} vs ${lockedY3}, sum=${sum5}`);
+
+  // 重置分配按钮清空锁定、清除 *a
+  env.el('vol-custom-reset-split').dispatchEvent({ type: 'click' });
+  const rows5Reset = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
+  ok('重置分配：清空锁定且 URL 移除 *a',
+    rows5Reset.every((r) => r.querySelector('[data-ylock]').getAttribute('aria-pressed') === 'false') &&
+    !new URL(env.getUrl()).searchParams.get('mp').includes('*a'),
+    env.getUrl());
+
+  // 批量粘贴保留名称，无名称自动推断
+  env.el('vol-custom-primaries').value = 'Red 0.64 0.33\n0.30 0.60\nBlue 0.15 0.06';
+  env.el('vol-custom-parse').dispatchEvent({ type: 'click' });
+  const parsedNames = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri').map((r) => r.querySelector('[data-name]').value);
+  ok('批量粘贴：保留自定义名称并自动推断空名称',
+    parsedNames[0] === 'Red' && parsedNames[1] === 'G' && parsedNames[2] === 'Blue',
+    JSON.stringify(parsedNames));
+
+  // 示例按钮带真实通道名并体现在 1D/2D 顶点标签
+  env.el('vol-custom-ex-1p').dispatchEvent({ type: 'click' });
+  env.el('vol-coord').value = 'xyy';
+  env.el('vol-coord').dispatchEvent({ type: 'change', target: env.el('vol-coord') });
+  const lbl1p = env.labelsEl.children.map((el) => el.textContent).filter(Boolean);
+  ok('单基色示例：1D 标签含 532nm', lbl1p.includes('532nm'), lbl1p.join(','));
+
+  env.el('vol-custom-ex-2p').dispatchEvent({ type: 'click' });
+  const lbl2p = env.labelsEl.children.map((el) => el.textContent).filter(Boolean);
+  ok('双色温示例：2D 标签含 2700K 与 6500K', lbl2p.includes('2700K') && lbl2p.includes('6500K'), lbl2p.join(','));
+
+  // 旧 *p URL 冷启动兼容
+  const coldP = createEnv('?space=custom-multi&mp=0.6400,0.3300_0.3000,0.6000_0.1500,0.0600_0.3127,0.3290*0.3127,0.3290*p3,0.2500');
+  const coldPy = coldP.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri').map((r) => parseFloat(r.querySelector('[data-yv]').value));
+  ok('旧 *p URL 冷启动：保持 auto 模式并精确还原第 4 基色 Y=0.25',
+    coldP.el('vol-custom-ymode').value === 'auto' && near(coldPy[3], 0.25, 1e-4) &&
+    near(coldPy.reduce((a, b) => a + b, 0), 1, 1e-4),
+    JSON.stringify(coldPy));
+
+  // 新 *a URL 冷启动恢复
+  const coldA = createEnv('?space=custom-multi&mp=0.6400,0.3300_0.3000,0.6000_0.1500,0.0600_0.3127,0.3290_0.0680,0.3510*0.3127,0.3290*a0.1500,0.4500,0.0500,0.2000,0.1500');
+  const coldAy = coldA.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri').map((r) => parseFloat(r.querySelector('[data-yv]').value));
+  const coldAr = coldA.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri').map((r) => parseFloat(r.querySelector('[data-yrange]').value));
+  ok('新 *a URL 冷启动：保持 auto 模式并精确还原所有滑块位置',
+    coldA.el('vol-custom-ymode').value === 'auto' &&
+    near(coldAy[0], 0.15, 1e-4) && near(coldAy[1], 0.45, 1e-4) && near(coldAy[3], 0.2, 1e-4) &&
+    near(coldAr[1], 0.45, 1e-4),
+    JSON.stringify(coldAy));
 }
 
 console.log(`${pass} passed, ${fails.length} failed`);

@@ -450,12 +450,127 @@
     return new Float32Array(out);
   }
 
+  /* ---------- 2D 投影：xyY 底部的 1931 xy 马蹄形 ----------
+
+     xyY 的显示坐标是 [x, Y, y]，所以 Y = 0 平面就是课本里的 xy 色度图。
+     把 1931 光谱轨迹铺成一张半透明彩色地板：俯视时它与三维光谱轨迹的投影
+     完全重合，用来对照「三维色体积」与「二维 xy 投影」的对应关系。
+
+     填充用径向三角化：等能白 E = (1/3, 1/3) 严格位于马蹄形内部，马蹄形对它
+     是星形多边形，从中心向边界逐环插值即可，不必做通用三角剖分。 */
+  function buildXyHorseshoe(locusPoints, srgbMatrix, opts) {
+    var o = opts || {};
+    var rings = Math.max(2, Math.round(o.rings || 16));
+    var step = Math.max(1, Math.round(o.step || 2));
+    var center = (o.center && o.center.length === 2) ? o.center : [1 / 3, 1 / 3];
+    var src = locusPoints || [];
+    var pts = [];
+
+    /* 抽稀：保留首尾（380 / 700 nm），紫红线由首尾闭合 */
+    for (var si = 0; si < src.length; si += step) {
+      var r = src[si];
+      if (r && isFinite(r[0]) && isFinite(r[1])) pts.push([r[0], r[1]]);
+    }
+    var last = src[src.length - 1];
+    if (last && isFinite(last[0]) && isFinite(last[1])) {
+      var tail = pts[pts.length - 1];
+      if (!tail || tail[0] !== last[0] || tail[1] !== last[1]) pts.push([last[0], last[1]]);
+    }
+    /* 点太少时抽稀会退化（只剩首尾两点），退回逐点采样 */
+    if (pts.length < 3) {
+      pts = [];
+      for (var ri = 0; ri < src.length; ri++) {
+        var q = src[ri];
+        if (q && isFinite(q[0]) && isFinite(q[1])) pts.push([q[0], q[1]]);
+      }
+    }
+    var M = pts.length;
+    if (M < 3) {
+      return {
+        pos: new Float32Array(0), col: new Float32Array(0),
+        idx: new Uint16Array(0), outline: new Float32Array(0)
+      };
+    }
+    var maxRings = Math.max(2, Math.floor(65534 / M));
+    if (rings > maxRings) rings = maxRings;
+
+    /* 边界顺序决定三角形绕向：统一成俯视顺时针，法线朝 +Y（朝上）。
+       这样即使以后打开背面剔除，地板也不会凭空消失。 */
+    var area2 = 0;
+    for (var ai = 0; ai < M; ai++) {
+      var a0 = pts[ai], a1 = pts[(ai + 1) % M];
+      area2 += a0[0] * a1[1] - a1[0] * a0[1];
+    }
+    if (area2 > 0) pts.reverse();
+
+    var inv = srgbMatrix ? invert3(flatten3(srgbMatrix)) : null;
+    /* 色度 (x, y) → 归一化 XYZ → sRGB 预览色；负值截断后按最大通道归一，
+       保持地板整体亮度一致（同色相在不同亮度下只是深浅变化）。 */
+    function colorAt(x, y) {
+      if (!inv) return [0.8, 0.8, 0.8];
+      var yy = Math.max(y, 1e-4);
+      var lin = mulVec3(inv, [x / yy, 1, (1 - x - y) / yy]);
+      var cr = Math.max(0, lin[0]), cg = Math.max(0, lin[1]), cb = Math.max(0, lin[2]);
+      var cm = Math.max(cr, Math.max(cg, cb));
+      if (cm > 1e-9) { cr /= cm; cg /= cm; cb /= cm; }
+      return previewColor([cr, cg, cb]);
+    }
+
+    var cx = center[0], cy = center[1];
+    var pos = [cx, 0, cy];
+    var start = colorAt(cx, cy);
+    var col = [start[0], start[1], start[2]];
+    for (var ringI = 1; ringI <= rings; ringI++) {
+      var tt = ringI / rings;
+      for (var bi = 0; bi < M; bi++) {
+        var px = cx + (pts[bi][0] - cx) * tt;
+        var py = cy + (pts[bi][1] - cy) * tt;
+        pos.push(px, 0, py);
+        var c = colorAt(px, py);
+        col.push(c[0], c[1], c[2]);
+      }
+    }
+
+    function vid(ringIdx, i) { return 1 + (ringIdx - 1) * M + i; }
+    var idx = [];
+    /* 内圈：中心点与第 1 环 */
+    for (var fi = 0; fi < M; fi++) {
+      idx.push(0, vid(1, fi), vid(1, (fi + 1) % M));
+    }
+    /* 外圈：相邻两环之间的四边形拆成两个三角形，首尾闭合覆盖紫红线 */
+    for (var rr = 2; rr <= rings; rr++) {
+      for (var qi = 0; qi < M; qi++) {
+        var qj = (qi + 1) % M;
+        var ia = vid(rr - 1, qi), ib = vid(rr - 1, qj);
+        var ic = vid(rr, qj), id = vid(rr, qi);
+        idx.push(ia, ib, ic, ia, ic, id);
+      }
+    }
+
+    /* 轮廓线：GL_LINES 成对顶点，M 段首尾闭合，紫红线也在其中 */
+    var outline = [];
+    for (var oi = 0; oi < M; oi++) {
+      var oa = pts[oi], ob = pts[(oi + 1) % M];
+      outline.push(oa[0], 0, oa[1], ob[0], 0, ob[1]);
+    }
+
+    return {
+      pos: new Float32Array(pos),
+      col: new Float32Array(col),
+      idx: new Uint16Array(idx),
+      outline: new Float32Array(outline)
+    };
+  }
+
   /* 没有 RGB 参数化时的坐标换算：直接吃 XYZ */
   function pointForXyz(space, coord, xyz, o) {
     if (coord === 'jmh') {
       var api = o && o.jmh;
       if (!api || !api.xyzToJMh || !space.jmhParams) return null;
-      var jmh = api.xyzToJMh(xyz, space.jmhParams);
+      var scaled = (space.whiteY && isFinite(space.whiteY) && space.whiteY > 0 && Math.abs(space.whiteY - 1) > 1e-12)
+        ? [xyz[0] / space.whiteY, xyz[1] / space.whiteY, xyz[2] / space.whiteY]
+        : xyz;
+      var jmh = api.xyzToJMh(scaled, space.jmhParams);
       if (!jmh || !isFinite(jmh[0]) || !isFinite(jmh[1]) || !isFinite(jmh[2])) return null;
       var hr = jmh[2] * Math.PI / 180;
       return [jmh[1] * Math.cos(hr), jmh[0], jmh[1] * Math.sin(hr)];
@@ -684,6 +799,35 @@
     return out;
   }
 
+  /* 1 或 2 个生成元时的正规方程最小二乘解 (AᵀA)⁻¹AᵀW */
+  function solveSmallLS(sub, W) {
+    var n = sub.length;
+    if (!n) return null;
+    var AtA = [], AtW = [];
+    for (var r = 0; r < n; r++) {
+      AtW.push(0);
+      for (var r2 = 0; r2 < 3; r2++) AtW[r] += sub[r][r2] * W[r2];
+    }
+    for (var i = 0; i < n; i++) {
+      AtA.push([]);
+      for (var j = 0; j < n; j++) {
+        var sum = 0;
+        for (var k = 0; k < 3; k++) sum += sub[i][k] * sub[j][k];
+        AtA[i].push(sum);
+      }
+    }
+    if (n === 1) {
+      var d1 = AtA[0][0];
+      return d1 ? [AtW[0] / d1] : null;
+    }
+    var det = AtA[0][0] * AtA[1][1] - AtA[0][1] * AtA[1][0];
+    if (Math.abs(det) < 1e-15) return null;
+    return [
+      (AtA[1][1] * AtW[0] - AtA[0][1] * AtW[1]) / det,
+      (AtA[0][0] * AtW[1] - AtA[1][0] * AtW[0]) / det
+    ];
+  }
+
   /* 非负解：最小范数解可能出现负权重（物理上仍有非负解），
      用 active-set 把最负的分量固定为 0 再解，直到全非负。
      n < 3 时用正规方程 (AᵀA)⁻¹AᵀW。 */
@@ -692,29 +836,7 @@
       var n = sub.length;
       if (!n) return null;
       if (n >= 3) return solveWeights(sub, W);
-      var AtA = [], AtW = [];
-      for (var r = 0; r < n; r++) {
-        AtW.push(0);
-        for (var r2 = 0; r2 < 3; r2++) AtW[r] += sub[r][r2] * W[r2];
-      }
-      for (var i = 0; i < n; i++) {
-        AtA.push([]);
-        for (var j = 0; j < n; j++) {
-          var sum = 0;
-          for (var k = 0; k < 3; k++) sum += sub[i][k] * sub[j][k];
-          AtA[i].push(sum);
-        }
-      }
-      if (n === 1) {
-        var d1 = AtA[0][0];
-        return d1 ? [AtW[0] / d1] : null;
-      }
-      var det = AtA[0][0] * AtA[1][1] - AtA[0][1] * AtA[1][0];
-      if (Math.abs(det) < 1e-15) return null;
-      return [
-        (AtA[1][1] * AtW[0] - AtA[0][1] * AtW[1]) / det,
-        (AtA[0][0] * AtW[1] - AtA[1][0] * AtW[0]) / det
-      ];
+      return solveSmallLS(sub, W);
     }
     var idx = unit.map(function (_, i) { return i; });
     for (var guard = 0; guard <= unit.length; guard++) {
@@ -832,33 +954,164 @@
   /* 固定第 k 个基色时，t 的可行区间。白点方程对 t 线性，可行集是区间，
      所以采样定出大致位置后二分两次边界即可。 */
   function pinnedRange(primaries, whiteXY, k) {
+    return coupledRange(primaries, whiteXY, k, []);
+  }
+
+  /* 多通道联动求解：固定 fixedList（[{ index, value }, ...]）后对其余自由通道解白点方程。
+     若传入有效 prevWeights（长度 = primaries.length），对自由通道做最小扰动投影：
+     r = Wrem − A_free·w_free_prev，解 A_free·delta = r 的最小范数解，w_free = w_free_prev + delta；
+     若出现负分量（< -1e-9）则退回 solveWeightsNonNeg(unitFree, Wrem)（残差 < 1e-6 才采用）。
+     无解返回 null。 */
+  function solveCoupled(primaries, whiteXY, fixedList, prevWeights) {
     var unit = multiUnit(primaries);
-    if (!unit.length || !(k >= 0 && k < unit.length)) return null;
+    var n = unit.length;
+    if (!n) return null;
     var W = whiteXYZ(whiteXY || [0.3127, 0.329]);
+
+    var isFixed = new Array(n);
+    var fixedVal = new Array(n);
+    for (var z = 0; z < n; z++) { isFixed[z] = false; fixedVal[z] = 0; }
+    var list = fixedList || [];
+    for (var fi = 0; fi < list.length; fi++) {
+      var item = list[fi];
+      if (!item) return null;
+      var idx = item.index, val = item.value;
+      if (!(idx >= 0 && idx < n && Math.floor(idx) === idx) || !isFinite(val) || val < -1e-12) return null;
+      isFixed[idx] = true;
+      fixedVal[idx] = val < 0 ? 0 : val;
+    }
+
+    var Wrem = [W[0], W[1], W[2]];
+    for (var i = 0; i < n; i++) {
+      if (!isFixed[i]) continue;
+      Wrem[0] -= fixedVal[i] * unit[i][0];
+      Wrem[1] -= fixedVal[i] * unit[i][1];
+      Wrem[2] -= fixedVal[i] * unit[i][2];
+    }
+    if (Wrem[0] < -1e-6 || Wrem[1] < -1e-6 || Wrem[2] < -1e-6) return null;
+
+    var freeIdx = [], unitFree = [];
+    for (var j = 0; j < n; j++) {
+      if (isFixed[j]) continue;
+      freeIdx.push(j);
+      unitFree.push(unit[j]);
+    }
+
+    if (!freeIdx.length) {
+      return weightResidual(unit, fixedVal, W) < 1e-5 ? fixedVal.slice() : null;
+    }
+
+    function minNorm(sub, target) {
+      if (sub.length >= 3) return solveWeights(sub, target);
+      return solveSmallLS(sub, target);
+    }
+
+    function solveNonNegFallback() {
+      var nn = solveWeightsNonNeg(unitFree, Wrem);
+      if (nn && nn.every(function (v) { return isFinite(v) && v >= -1e-9; }) &&
+          weightResidual(unitFree, nn, Wrem) < 1e-6) {
+        return nn.map(function (v) { return v < 0 ? 0 : v; });
+      }
+      if (unitFree.length >= 3) {
+        var cw = coneWeights(unitFree, Wrem);
+        if (cw && weightResidual(unitFree, cw, Wrem) < 1e-6) return cw;
+      }
+      return null;
+    }
+
+    var hasPrev = Array.isArray(prevWeights) && prevWeights.length === n &&
+                  prevWeights.every(function (v) { return isFinite(v); });
+    var wFree = null;
+    if (hasPrev) {
+      var wPrev = freeIdx.map(function (idx2) { return prevWeights[idx2]; });
+      var r = [Wrem[0], Wrem[1], Wrem[2]];
+      for (var m = 0; m < unitFree.length; m++) {
+        r[0] -= unitFree[m][0] * wPrev[m];
+        r[1] -= unitFree[m][1] * wPrev[m];
+        r[2] -= unitFree[m][2] * wPrev[m];
+      }
+      var delta = minNorm(unitFree, r);
+      if (delta && delta.every(isFinite)) {
+        var cand = wPrev.map(function (v, m2) { return v + delta[m2]; });
+        if (cand.every(function (v) { return v >= -1e-9; }) &&
+            weightResidual(unitFree, cand, Wrem) < 1e-6) {
+          wFree = cand.map(function (v) { return v < 0 ? 0 : v; });
+        }
+      }
+      if (!wFree) wFree = solveNonNegFallback();
+    } else {
+      if (unitFree.length >= 3) {
+        var direct = solveWeights(unitFree, Wrem);
+        if (direct && direct.every(function (v) { return isFinite(v) && v >= -1e-9; }) &&
+            weightResidual(unitFree, direct, Wrem) < 1e-6) {
+          wFree = direct.map(function (v) { return v < 0 ? 0 : v; });
+        }
+      }
+      if (!wFree) wFree = solveNonNegFallback();
+    }
+
+    if (!wFree) return null;
+    var out = new Array(n);
+    for (var a = 0; a < n; a++) if (isFixed[a]) out[a] = fixedVal[a];
+    for (var b = 0; b < freeIdx.length; b++) out[freeIdx[b]] = wFree[b] < 0 ? 0 : wFree[b];
+    if (out.some(function (v) { return !isFinite(v) || v < 0; })) return null;
+    return weightResidual(unit, out, W) < 1e-5 ? out : null;
+  }
+
+  /* 扣除 lockedList（不含 k）的贡献后，求第 k 通道使剩余自由通道存在非负白点解的可行区间 { lo, hi }。 */
+  function coupledRange(primaries, whiteXY, k, lockedList) {
+    var unit = multiUnit(primaries);
+    var n = unit.length;
+    if (!n || !(k >= 0 && k < n)) return null;
+    var W = whiteXYZ(whiteXY || [0.3127, 0.329]);
+
+    var lockedSet = {};
+    var Wbase = [W[0], W[1], W[2]];
+    var list = lockedList || [];
+    for (var li = 0; li < list.length; li++) {
+      var item = list[li];
+      if (!item) return null;
+      var idx = item.index, val = item.value;
+      if (idx === k) continue;
+      if (!(idx >= 0 && idx < n && Math.floor(idx) === idx) || !isFinite(val) || val < -1e-12) return null;
+      var v = val < 0 ? 0 : val;
+      lockedSet[idx] = true;
+      Wbase[0] -= v * unit[idx][0];
+      Wbase[1] -= v * unit[idx][1];
+      Wbase[2] -= v * unit[idx][2];
+    }
+    if (Wbase[0] < -1e-7 || Wbase[1] < -1e-7 || Wbase[2] < -1e-7) return null;
+
+    var rest = [];
+    for (var i = 0; i < n; i++) {
+      if (i === k || lockedSet[i]) continue;
+      rest.push(unit[i]);
+    }
+
+    var maxT = Math.min(1, Math.max(0, Wbase[1]));
     function feasible(t) {
       if (t < -1e-12) return false;
-      var target = [W[0] - t * unit[k][0], W[1] - t * unit[k][1], W[2] - t * unit[k][2]];
+      var target = [Wbase[0] - t * unit[k][0], Wbase[1] - t * unit[k][1], Wbase[2] - t * unit[k][2]];
       if (target[0] < -1e-9 || target[1] < -1e-9 || target[2] < -1e-9) return false;
-      var rest = [], idx = [];
-      for (var i = 0; i < unit.length; i++) {
-        if (i === k) continue;
-        rest.push(unit[i]); idx.push(i);
-      }
+      if (!rest.length) return Math.hypot(target[0], target[1], target[2]) < 1e-6;
       return !!coneWeights(rest, target);
     }
+
+    if (maxT <= 1e-12) return feasible(0) ? { lo: 0, hi: 0 } : null;
+
     var N = 64, first = -1, last = -1;
-    for (var i = 0; i <= N; i++) {
-      if (feasible(i / N)) { if (first < 0) first = i; last = i; }
+    for (var s = 0; s <= N; s++) {
+      if (feasible((s / N) * maxT)) { if (first < 0) first = s; last = s; }
     }
     if (first < 0) return null;
-    var lo = 0, hi = 1;
+    var lo = 0, hi = maxT;
     if (first > 0) {
-      var a = (first - 1) / N, b = first / N;
+      var a = ((first - 1) / N) * maxT, b = (first / N) * maxT;
       for (var it = 0; it < 60; it++) { var m = (a + b) / 2; if (feasible(m)) b = m; else a = m; }
       lo = b;
     }
     if (last < N) {
-      var c = last / N, d = (last + 1) / N;
+      var c = (last / N) * maxT, d = ((last + 1) / N) * maxT;
       for (var it2 = 0; it2 < 60; it2++) { var m2 = (c + d) / 2; if (feasible(m2)) c = m2; else d = m2; }
       hi = c;
     }
@@ -898,6 +1151,28 @@
     return { gens: out, offset: offset, merged: merged };
   }
 
+  /* 生成元集合的线性无关秩（0 | 1 | 2 | 3）：
+     1D 画细管、2D 画薄面、3D 画封闭 zonotope。 */
+  function multiDim(gens) {
+    var n = gens.length;
+    if (!n) return 0;
+    if (n === 1) return 1;
+    if (has3DVolume(gens)) return 3;
+    var norms = gens.map(function (g) { return Math.hypot(g[0], g[1], g[2]); });
+    for (var i = 0; i < n; i++) {
+      if (!(norms[i] > 1e-12)) continue;
+      for (var j = i + 1; j < n; j++) {
+        if (!(norms[j] > 1e-12)) continue;
+        var gi = gens[i], gj = gens[j];
+        var cx = gi[1] * gj[2] - gi[2] * gj[1];
+        var cy = gi[2] * gj[0] - gi[0] * gj[2];
+        var cz = gi[0] * gj[1] - gi[1] * gj[0];
+        if (Math.hypot(cx, cy, cz) > 1e-12) return 2;
+      }
+    }
+    return 1;
+  }
+
   /* 判断生成元集合是否张成非退化的三维体积（至少 3 个线性无关向量） */
   function has3DVolume(gens) {
     var n = gens.length;
@@ -922,75 +1197,125 @@
     return false;
   }
 
-  /* 由「原色色品 + 白点（+ 可选亮度权重）」造一个渲染管线要用的空间对象 */
+  /* 由「原色色品 + 白点（+ 可选亮度权重）」造一个渲染管线要用的空间对象。
+     参考白与「亮度分配约束」解耦：
+       - 按白点分配（auto）：权重由 Σ Y_k·u_k = W 解出，W 就是参考白。
+       - 全手动（explicit weights）+ refWhiteMode 'custom'：权重是用户输入，
+         参考白另取 (wx, wy, Y_w)，不约束权重。
+       - 全手动 + refWhiteMode 'sum'：参考白就是所有基色全开合成的 Σ g_k，
+         全开点恒落在 L* = 100、a* = b* = 0。
+     返回的 dim 是生成元的线性无关秩（0–3），渲染端据此选细管 / 薄面 / 色体积。 */
   function makeMultiSpace(entry, srgbMatrix, jmhApi) {
     var primaries = (entry && entry.primaries) || [];
     var whiteXY = (entry && entry.white) || [0.3127, 0.329];
-    var W = whiteXYZ(whiteXY);
+    var W0 = whiteXYZ(whiteXY);
     var unit = primaries.map(function (p) {
       var y = Math.max(p[1], 1e-6);
       return [p[0] / y, 1, (1 - p[0] - p[1]) / y];
     });
     var hasExplicit = !!(entry && Array.isArray(entry.weights) && entry.weights.length === unit.length);
-    var weights = hasExplicit ? entry.weights.slice() : solveWeights(unit, W);
+    var whiteYIn = (entry && isFinite(entry.whiteY) && entry.whiteY > 0) ? entry.whiteY : 1;
+    /* sum 参考白只对「手填权重」有意义：按白点分配时目标白点本身就是参考白 */
+    var refWhiteMode = (hasExplicit && entry && entry.refWhiteMode === 'sum') ? 'sum' : 'custom';
 
-    /* 最小范数解可能为负（物理上仍有非负解）：换 active-set 非负解，
-       但只有它真能满足白点时才采用——否则说明白点根本不在原色锥内。
-       手填权重（hasExplicit）绝不静默替换成自动非负解。 */
-    function residualOf(w) {
+    function residualOf(w, Wref) {
       var acc = 0;
       for (var r = 0; r < 3; r++) {
         var s = 0;
         for (var i = 0; i < unit.length; i++) s += unit[i][r] * w[i];
-        acc += (s - W[r]) * (s - W[r]);
+        acc += (s - Wref[r]) * (s - Wref[r]);
       }
       return Math.sqrt(acc);
     }
-    var invalidWeights = !weights || weights.some(function (v) { return !isFinite(v); });
-    var neg = !invalidWeights && weights.some(function (v) { return v < -1e-9; });
-    if (!hasExplicit && neg) {
-      var nn = solveWeightsNonNeg(unit, W);
-      if (nn && residualOf(nn) < 1e-6) { weights = nn; neg = false; }
+
+    /* 权重：手填直接采用；≥3 个基色按白点解；<3 个没有唯一解，均分兜底 */
+    var weights;
+    if (hasExplicit) {
+      weights = entry.weights.slice();
+    } else if (unit.length >= 3) {
+      weights = solveWeights(unit, W0);
+      var invalid0 = !weights || weights.some(function (v) { return !isFinite(v); });
+      var neg0 = !invalid0 && weights.some(function (v) { return v < -1e-9; });
+      if (neg0) {
+        var nn = solveWeightsNonNeg(unit, W0);
+        if (nn && residualOf(nn, W0) < 1e-6) weights = nn;
+      }
+    } else if (unit.length) {
+      weights = unit.map(function () { return 1 / unit.length; });
+    } else {
+      weights = [];
     }
 
+    var invalidWeights = !weights || weights.some(function (v) { return !isFinite(v); });
+    var neg = !invalidWeights && weights.some(function (v) { return v < -1e-9; });
+
     var gens = [], err = 0, sumY = 0, ok = !invalidWeights;
+    var sum = [0, 0, 0];
     if (ok) {
-      var sum = [0, 0, 0];
       for (var i = 0; i < unit.length; i++) {
         if (!(weights[i] >= -1e-9)) neg = true;
         sumY += weights[i];
         gens.push([unit[i][0] * weights[i], unit[i][1] * weights[i], unit[i][2] * weights[i]]);
         sum[0] += gens[i][0]; sum[1] += gens[i][1]; sum[2] += gens[i][2];
       }
-      err = Math.hypot(sum[0] - W[0], sum[1] - W[1], sum[2] - W[2]);
     }
     /* 共线（含重复）基色合并，并剔除零权重基色 */
     var mergedInfo = mergeCollinear(gens, 1e-9);
     gens = mergedInfo.gens;
     var offset = mergedInfo.offset;
-    var hasVolume = ok && has3DVolume(gens);
+    var dim = ok ? multiDim(gens) : 0;
+    var sumS = sum[0] + sum[1] + sum[2];
+    var actualWhite = sumS > 1e-9 ? [sum[0] / sumS, sum[1] / sumS] : null;
 
+    /* 参考白：sum 模式直接吃合成 XYZ（含真实 ΣY）；否则按 (wx, wy, Yw) */
+    var W, whiteY, refWhiteXY = whiteXY;
+    var refWhiteModeOut = refWhiteMode;
+    if (refWhiteMode === 'sum' && sum[1] > 1e-9) {
+      W = [sum[0], sum[1], sum[2]];
+      refWhiteXY = actualWhite;
+      whiteY = sumY;
+    } else {
+      refWhiteModeOut = 'custom';
+      whiteY = hasExplicit ? whiteYIn : 1;
+      refWhiteXY = whiteXY;
+      W = [W0[0] * whiteY, W0[1] * whiteY, W0[2] * whiteY];
+    }
+    if (ok) {
+      err = Math.hypot(sum[0] - W[0], sum[1] - W[1], sum[2] - W[2]);
+    }
+
+    var hasVolume = ok && dim === 3;
     var inv = srgbMatrix ? invert3(flatten3(srgbMatrix)) : null;
     var jmhParams = null;
-    if (jmhApi && primaries.length >= 3) {
-      try { jmhParams = jmhApi.init(primaries, whiteXY); } catch (e) { jmhParams = null; }
+    if (jmhApi) {
+      /* JMh 的 cone 矩阵只依赖 XYZ 与白点；<3 个基色时用 sRGB 原色做脚手架 */
+      var scaffold = primaries.length >= 3
+        ? primaries
+        : [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06]];
+      try { jmhParams = jmhApi.init(scaffold, refWhiteXY || whiteXY); } catch (e) { jmhParams = null; }
     }
     return {
       slug: (entry && entry.slug) || 'custom-multi',
       title: (entry && entry.title) || '自定义多基色',
       white: W,
+      whiteXY: refWhiteXY || whiteXY,
+      whiteY: whiteY,
+      refWhiteMode: refWhiteModeOut,
       multi: true,
       primaries: primaries,
       gens: gens,
+      dim: dim,
       offset: offset,
       mergedGroups: mergedInfo.merged,
       weights: (!invalidWeights && weights) ? weights : [],
       explicitWeights: hasExplicit,
       sumY: sumY,
+      sumXYZ: sum,
+      actualWhite: actualWhite,
       whiteError: err,
       hasVolume: hasVolume,
-      degenerate: !hasVolume,
-      weightOk: ok && !neg && hasVolume,
+      degenerate: !(ok && dim >= 1),
+      weightOk: ok && !neg && dim >= 1,
       negativeWeights: neg,
       jmhParams: jmhParams,
       colorXyz: function (xyz) {
@@ -1011,38 +1336,92 @@
   }
 
   /* 解析用户输入的原色表：每行「名称 x y」或「x y」，逗号/空白分隔，# 开头是注释。
-     返回 { primaries: [[x,y], …], bad: [原始行…] } */
+     返回 { primaries: [[x,y], …], names: [名称…], bad: [原始行…] } */
   function parsePrimaries(text) {
-    var primaries = [], bad = [];
+    var primaries = [], names = [], bad = [];
     String(text || '').split(/\r?\n/).forEach(function (line) {
       var t = line.trim();
       if (!t || t.charAt(0) === '#') return;
       var parts = t.split(/[\s,]+/).filter(function (v) { return v !== ''; });
       if (!parts.length) return;
       var nums = parts.map(Number);
-      var x, y;
-      if (parts.length >= 3 && !isFinite(nums[0])) { x = nums[1]; y = nums[2]; }
-      else { x = nums[0]; y = nums[1]; }
+      var x, y, name = '';
+      if (parts.length >= 3 && !isFinite(nums[0])) {
+        name = parts[0];
+        x = nums[1];
+        y = nums[2];
+      } else {
+        x = nums[0];
+        y = nums[1];
+      }
       var okNum = isFinite(x) && isFinite(y);
       /* x + y 恰好 = 1 是合法的（z = 0，例如 Rec.2020 红），只拒超过 1 的 */
       if (!okNum || x <= 0 || y <= 0 || x + y > 1.000001) { bad.push(t); return; }
       primaries.push([x, y]);
+      names.push(name);
     });
-    return { primaries: primaries, bad: bad };
+    return { primaries: primaries, names: names, bad: bad };
   }
 
-  /* 自定义多基色的 URL 编解码：`x1,y1_x2,y2_…*wx,wy*第三段`。
-     第三段有空 / 权重表 / 固定项三种：`w1,w2,…` 是手填 Y，`p<k>,<t>` 表示把第 k 个
-     基色的 Y 固定为 t（其余按白点解）。分隔符选 _ 和 *：URLSearchParams 只对字母数字
-     与 -._* 不编码，逗号由 ToolState 还原。 */
+  /* 根据 (x, y) 相对 D65 (0.3127, 0.3290) 的距离与色相角推断简短名称；
+     已在 usedNames 中则依次追加 '2', '3'... */
+  function inferPrimaryName(xy, usedNames) {
+    var used = {};
+    if (usedNames) {
+      if (typeof usedNames.forEach === 'function') {
+        usedNames.forEach(function (v) { if (v) used[String(v)] = true; });
+      }
+    }
+    var base = 'P';
+    if (xy && isFinite(xy[0]) && isFinite(xy[1])) {
+      var dx = xy[0] - 0.3127;
+      var dy = xy[1] - 0.3290;
+      if (Math.hypot(dx, dy) < 0.06) {
+        base = 'W';
+      } else {
+        var deg = Math.atan2(dy, dx) * 180 / Math.PI;
+        if (deg < 0) deg += 360;
+        if (deg < 30 || deg >= 330) base = 'R';
+        else if (deg < 85) base = 'Y';
+        else if (deg < 150) base = 'G';
+        else if (deg < 210) base = 'C';
+        else if (deg < 270) base = 'B';
+        else base = 'M';
+      }
+    }
+    if (!used[base]) return base;
+    for (var n = 2; n < 100; n++) {
+      var cand = base + n;
+      if (!used[cand]) return cand;
+    }
+    return base;
+  }
+
+  /* 自定义多基色的 URL 编解码：`x1,y1_x2,y2_…*白点段*第三段`。
+     白点段：`wx,wy`（自定义参考白）或 `wx,wy,Yw`（带参考白亮度）或 `sum`
+     （参考白 = 基色全开）。第三段有空 / 权重表 / 固定项 / 自动联动权重四种：
+     `w1,w2,…` 是手填 Y，`p<k>,<t>` 表示把第 k 个基色的 Y 固定为 t（兼容旧链接），
+     `a<w1,w2,…>` 表示按白点分配模式下滑块调出的各基色 Y。
+     分隔符选 _ 和 *：URLSearchParams 只对字母数字与 -._* 不编码，逗号由 ToolState 还原。
+     基色数 1–8 都合法；旧的三段式链接没有 Yw / sum 时按 Yw = 1、custom 还原。 */
   function encodeMulti(data) {
     if (!data || !data.primaries || !data.primaries.length) return '';
     var prim = data.primaries.map(function (p) {
       return p[0].toFixed(4) + ',' + p[1].toFixed(4);
     }).join('_');
-    var w = data.white || [0.3127, 0.329];
-    var out = prim + '*' + w[0].toFixed(4) + ',' + w[1].toFixed(4);
-    if (data.pin && data.pin.index >= 0 && data.pin.index < data.primaries.length) {
+    var out = prim + '*';
+    if (data.weights && data.refWhiteMode === 'sum') {
+      out += 'sum';
+    } else {
+      var w = data.white || [0.3127, 0.329];
+      out += w[0].toFixed(4) + ',' + w[1].toFixed(4);
+      if (data.weights && isFinite(data.whiteY) && Math.abs(data.whiteY - 1) > 1e-6) {
+        out += ',' + Number(data.whiteY).toFixed(4);
+      }
+    }
+    if (data.autoWeights && data.autoWeights.length === data.primaries.length) {
+      out += '*a' + data.autoWeights.map(function (v) { return Number(v).toFixed(4); }).join(',');
+    } else if (data.pin && data.pin.index >= 0 && data.pin.index < data.primaries.length) {
       out += '*p' + data.pin.index + ',' + Number(data.pin.value).toFixed(4);
     } else if (data.weights && data.weights.length) {
       out += '*' + data.weights.map(function (v) { return v.toFixed(4); }).join(',');
@@ -1059,13 +1438,22 @@
       if (!(a[0] > 0 && a[1] > 0 && a[0] + a[1] <= 1.000001)) return null;
       return [a[0], a[1]];
     }).filter(function (v) { return !!v; });
-    if (primaries.length < 3) return null;
+    if (primaries.length < 1) return null;
     var white = [0.3127, 0.329];
+    var whiteY = 1;
+    var refWhiteMode = 'custom';
     if (seg[1]) {
-      var w = seg[1].split(',').map(Number);
-      if (w.length === 2 && isFinite(w[0]) && isFinite(w[1]) && w[1] > 0) white = [w[0], w[1]];
+      if (seg[1] === 'sum') {
+        refWhiteMode = 'sum';
+      } else {
+        var w = seg[1].split(',').map(Number);
+        if (w.length >= 2 && isFinite(w[0]) && isFinite(w[1]) && w[1] > 0) {
+          white = [w[0], w[1]];
+          if (w.length >= 3 && isFinite(w[2]) && w[2] > 0) whiteY = w[2];
+        }
+      }
     }
-    var weights = null, pin = null;
+    var weights = null, pin = null, autoWeights = null;
     if (seg[2]) {
       if (seg[2].charAt(0) === 'p') {
         var pv = seg[2].slice(1).split(',').map(Number);
@@ -1073,12 +1461,25 @@
         if (pv.length === 2 && isFinite(pi) && isFinite(pv[1]) && pi >= 0 && pi < primaries.length && pv[1] >= 0) {
           pin = { index: pi, value: pv[1] };
         }
+      } else if (seg[2].charAt(0) === 'a') {
+        var aws = seg[2].slice(1).split(',').map(Number).filter(function (v) { return isFinite(v); });
+        if (aws.length === primaries.length && aws.every(function (v) { return v >= 0; })) {
+          autoWeights = aws;
+        }
       } else {
         var ws = seg[2].split(',').map(Number).filter(function (v) { return isFinite(v); });
         if (ws.length === primaries.length) weights = ws;
       }
     }
-    return { primaries: primaries, white: white, weights: weights, pin: pin };
+    return {
+      primaries: primaries,
+      white: white,
+      whiteY: whiteY,
+      refWhiteMode: refWhiteMode,
+      weights: weights,
+      pin: pin,
+      autoWeights: autoWeights
+    };
   }
 
   /* 面片枚举：返回 [{ base, gi, gj, sgn }] */
@@ -1115,7 +1516,391 @@
     return out;
   }
 
+  function finite3(p) {
+    return !!p && isFinite(p[0]) && isFinite(p[1]) && isFinite(p[2]);
+  }
+
+  /* 低维色体的奇异闭包：黑点在 xyY / u'v'Y 里没有色度。
+     沿该维度内部的方向取极限，再把亮度分量置 0；绝不退回
+     singular(coord, space.white)——单色绿激光的底端不能歪向 D65。 */
+  function multiClosure(space, coord, xyz, o) {
+    var p = pointForXyz(space, coord, xyz, o);
+    if (!finite3(p)) return null;
+    var q = [p[0], p[1], p[2]];
+    if (coord === 'xyy' || coord === 'uvy') q[1] = 0;
+    return q;
+  }
+
+  /* 低维共用：某个 XYZ 映射不出显示坐标时，先朝原点收缩；仍不行返回 null。
+     调用方自己负责黑点（参数空间的角点）的定向闭包。 */
+  function multiShrinkPoint(space, coord, xyz, o) {
+    for (var k = 1; k <= 6; k++) {
+      var f = Math.pow(0.5, k);
+      var p = pointForXyz(space, coord, [xyz[0] * f, xyz[1] * f, xyz[2] * f], o);
+      if (finite3(p)) return p;
+    }
+    return null;
+  }
+
+  function meshEmpty(dim) {
+    return {
+      pos: new Float32Array(0), nor: new Float32Array(0), col: new Float32Array(0),
+      idx: new Uint16Array(0), bbox: [[0, 0, 0], [0, 0, 0]],
+      missing: 0, repaired: 0, faces: 0, verts: 0, dim: dim
+    };
+  }
+
+  function normalize3(v, fallback) {
+    var l = Math.hypot(v[0], v[1], v[2]);
+    if (!(l > 1e-12)) return fallback ? fallback.slice() : [0, 1, 0];
+    return [v[0] / l, v[1] / l, v[2] / l];
+  }
+
+  function cross3(a, b) {
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  }
+
+  function dot3(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+  function bboxOf(pos) {
+    var bb = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+    for (var i = 0; i < pos.length; i += 3) {
+      for (var k = 0; k < 3; k++) {
+        if (pos[i + k] < bb[0][k]) bb[0][k] = pos[i + k];
+        if (pos[i + k] > bb[1][k]) bb[1][k] = pos[i + k];
+      }
+    }
+    return bb;
+  }
+
+  /* ---------- dim = 1：带色细管 ---------- */
+
+  function buildMultiLine(space, coord, subdiv, o) {
+    var gens = space.gens || [];
+    if (!gens.length) return meshEmpty(1);
+    var offV = space.offset || [0, 0, 0];
+    var seg = [0, 0, 0];
+    for (var g = 0; g < gens.length; g++) {
+      seg[0] += gens[g][0]; seg[1] += gens[g][1]; seg[2] += gens[g][2];
+    }
+    var M = Math.max(32, Math.round(subdiv || 6) * 4);
+    var K = 8;
+    var P = [], C = [], xyzs = [];
+    var repaired = 0;
+    for (var i = 0; i <= M; i++) {
+      var t = i / M;
+      var xyz = [offV[0] + seg[0] * t, offV[1] + seg[1] * t, offV[2] + seg[2] * t];
+      var p = pointForXyz(space, coord, xyz, o);
+      if (!finite3(p) && i === 0) {
+        var eps = 1e-6;
+        p = multiClosure(space, coord,
+          [offV[0] + seg[0] * eps, offV[1] + seg[1] * eps, offV[2] + seg[2] * eps], o);
+        if (p) repaired++;
+      }
+      if (!finite3(p)) {
+        /* 中段病态点：退回上一个有效采样，宁可少一段也不留 NaN */
+        if (!P.length) return meshEmpty(1);
+        P.push(P[P.length - 1].slice());
+        C.push(C[C.length - 1].slice());
+        xyzs.push(xyzs[xyzs.length - 1].slice());
+        repaired++;
+        continue;
+      }
+      P.push([p[0], p[1], p[2]]);
+      xyzs.push(xyz);
+      C.push(space.colorXyz(xyz));
+    }
+
+    var bb = bboxOf([].concat.apply([], P));
+    var span = Math.hypot(bb[1][0] - bb[0][0], bb[1][1] - bb[0][1], bb[1][2] - bb[0][2]);
+    var r = 0.015 * Math.max(span, 0.2);
+
+    var T = [];
+    for (var ti = 0; ti <= M; ti++) {
+      var a = P[Math.max(0, ti - 1)], b = P[Math.min(M, ti + 1)];
+      T.push(normalize3([b[0] - a[0], b[1] - a[1], b[2] - a[2]]));
+    }
+    function perp(t) {
+      var ax = [0, 0, 0];
+      var comp = [Math.abs(t[0]), Math.abs(t[1]), Math.abs(t[2])];
+      ax[comp[0] <= comp[1] && comp[0] <= comp[2] ? 0 : (comp[1] <= comp[2] ? 1 : 2)] = 1;
+      return normalize3([ax[0] - t[0] * dot3(ax, t),
+                         ax[1] - t[1] * dot3(ax, t),
+                         ax[2] - t[2] * dot3(ax, t)]);
+    }
+    var Nf = [], Bf = [];
+    Nf[0] = perp(T[0]);
+    for (var ni = 1; ni <= M; ni++) {
+      var nn = [Nf[ni - 1][0] - T[ni][0] * dot3(Nf[ni - 1], T[ni]),
+                Nf[ni - 1][1] - T[ni][1] * dot3(Nf[ni - 1], T[ni]),
+                Nf[ni - 1][2] - T[ni][2] * dot3(Nf[ni - 1], T[ni])];
+      Nf[ni] = normalize3(nn, perp(T[ni]));
+      Bf[ni] = cross3(T[ni], Nf[ni]);
+    }
+    Bf[0] = cross3(T[0], Nf[0]);
+
+    var pos = [], nor = [], col = [], idx = [];
+    for (var ri = 0; ri <= M; ri++) {
+      for (var ki = 0; ki < K; ki++) {
+        var ang = ki / K * Math.PI * 2;
+        var ca = Math.cos(ang), sa = Math.sin(ang);
+        var nx = ca * Nf[ri][0] + sa * Bf[ri][0];
+        var ny = ca * Nf[ri][1] + sa * Bf[ri][1];
+        var nz = ca * Nf[ri][2] + sa * Bf[ri][2];
+        pos.push(P[ri][0] + r * nx, P[ri][1] + r * ny, P[ri][2] + r * nz);
+        nor.push(nx, ny, nz);
+        col.push(C[ri][0], C[ri][1], C[ri][2]);
+      }
+    }
+    for (var si = 0; si < M; si++) {
+      for (var k2 = 0; k2 < K; k2++) {
+        var k3 = (k2 + 1) % K;
+        var a0 = si * K + k2, a1 = si * K + k3;
+        var a2 = (si + 1) * K + k3, a3 = (si + 1) * K + k2;
+        idx.push(a0, a1, a2, a0, a2, a3);
+      }
+    }
+    /* 两端封口：起点朝 -T，终点朝 +T */
+    var startC = pos.length / 3;
+    pos.push(P[0][0], P[0][1], P[0][2]);
+    nor.push(-T[0][0], -T[0][1], -T[0][2]);
+    col.push(C[0][0], C[0][1], C[0][2]);
+    var endC = pos.length / 3;
+    pos.push(P[M][0], P[M][1], P[M][2]);
+    nor.push(T[M][0], T[M][1], T[M][2]);
+    col.push(C[M][0], C[M][1], C[M][2]);
+    for (var ck = 0; ck < K; ck++) {
+      var ck1 = (ck + 1) % K;
+      idx.push(startC, ck1, ck);
+      idx.push(endC, M * K + ck, M * K + ck1);
+    }
+
+    return {
+      pos: new Float32Array(pos),
+      nor: new Float32Array(nor),
+      col: new Float32Array(col),
+      idx: new Uint16Array(idx),
+      bbox: bboxOf(pos),
+      missing: 0,
+      repaired: repaired,
+      faces: 0,
+      verts: pos.length / 3,
+      radius: r,
+      dim: 1
+    };
+  }
+
+  /* ---------- dim = 2：单张彩色薄面 ---------- */
+
+  /* 共面多基色的凸包（2D zonogon）：枚举 2^m 个子集和，投影到生成元张成的平面上，
+     单调链求凸包。m ≤ 8 → 最多 256 个候选点。 */
+  function planarZonogon(space) {
+    var gens = space.gens || [];
+    var offV = space.offset || [0, 0, 0];
+    var m = gens.length;
+    if (m < 2) return null;
+    var gi = null, gj = null;
+    for (var i = 0; i < m && !gi; i++) {
+      for (var j = i + 1; j < m; j++) {
+        var cr = cross3(gens[i], gens[j]);
+        if (Math.hypot(cr[0], cr[1], cr[2]) > 1e-12) { gi = gens[i]; gj = gens[j]; break; }
+      }
+    }
+    if (!gi || !gj) return null;
+    var u = normalize3(gi);
+    var gv = [gj[0] - u[0] * dot3(gj, u), gj[1] - u[1] * dot3(gj, u), gj[2] - u[2] * dot3(gj, u)];
+    var v = normalize3(gv);
+    var pts = [];
+    var total = 1 << m;
+    for (var mask = 0; mask < total; mask++) {
+      var x = offV[0], y = offV[1], z = offV[2];
+      for (var k = 0; k < m; k++) {
+        if (mask & (1 << k)) { x += gens[k][0]; y += gens[k][1]; z += gens[k][2]; }
+      }
+      pts.push([x, y, z, dot3([x, y, z], u), dot3([x, y, z], v)]);
+    }
+    pts.sort(function (a, b) { return a[3] - b[3] || a[4] - b[4]; });
+    var uniq = [];
+    pts.forEach(function (p) {
+      var last = uniq[uniq.length - 1];
+      if (!last || Math.abs(last[3] - p[3]) > 1e-12 || Math.abs(last[4] - p[4]) > 1e-12) uniq.push(p);
+    });
+    function cross(o, a, b) {
+      return (a[3] - o[3]) * (b[4] - o[4]) - (a[4] - o[4]) * (b[3] - o[3]);
+    }
+    var lower = [];
+    uniq.forEach(function (p) {
+      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+      lower.push(p);
+    });
+    var upper = [];
+    for (var q = uniq.length - 1; q >= 0; q--) {
+      var p2 = uniq[q];
+      while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p2) <= 0) upper.pop();
+      upper.push(p2);
+    }
+    lower.pop(); upper.pop();
+    var hull = lower.concat(upper);
+    if (hull.length < 3) return null;
+    var cx = 0, cy = 0, cz = 0;
+    hull.forEach(function (h) { cx += h[0]; cy += h[1]; cz += h[2]; });
+    return {
+      points: hull.map(function (h) { return [h[0], h[1], h[2]]; }),
+      center: [cx / hull.length, cy / hull.length, cz / hull.length]
+    };
+  }
+
+  function buildMultiPlaneHull(space, coord, S, o) {
+    var zon = planarZonogon(space);
+    if (!zon) return meshEmpty(2);
+    var offV = space.offset || [0, 0, 0];
+    var pos = [], nor = [], col = [], idx = [];
+    var repaired = 0, missing = 0;
+    function pushPoint(xyz, isCorner, dir) {
+      var p = pointForXyz(space, coord, xyz, o);
+      if (!finite3(p) && isCorner) {
+        var eps = 1e-6;
+        p = multiClosure(space, coord,
+          [xyz[0] + dir[0] * eps, xyz[1] + dir[1] * eps, xyz[2] + dir[2] * eps], o);
+        if (p) repaired++;
+      }
+      if (!finite3(p)) {
+        p = multiShrinkPoint(space, coord, xyz, o);
+        if (p) repaired++;
+      }
+      if (!finite3(p)) { missing++; return -1; }
+      var c = space.colorXyz(xyz);
+      pos.push(p[0], p[1], p[2]);
+      col.push(c[0], c[1], c[2]);
+      nor.push(0, 0, 0);
+      return pos.length / 3 - 1;
+    }
+    var hullIds = [];
+    var allDir = [0, 0, 0];
+    (space.gens || []).forEach(function (g) { allDir[0] += g[0]; allDir[1] += g[1]; allDir[2] += g[2]; });
+    zon.points.forEach(function (xyz) {
+      var atCorner = Math.abs(xyz[0] - offV[0]) < 1e-12 &&
+                     Math.abs(xyz[1] - offV[1]) < 1e-12 &&
+                     Math.abs(xyz[2] - offV[2]) < 1e-12;
+      var id = pushPoint(xyz, atCorner, allDir);
+      hullIds.push(id);
+    });
+    var centerId = pushPoint(zon.center, false, allDir);
+    if (centerId >= 0 && hullIds.every(function (id) { return id >= 0; })) {
+      for (var k2 = 0; k2 < hullIds.length; k2++) {
+        var a = hullIds[k2], b = hullIds[(k2 + 1) % hullIds.length];
+        idx.push(centerId, a, b);
+      }
+    }
+    var cnt = pos.length / 3;
+    for (var t = 0; t < idx.length; t += 3) {
+      var a0 = idx[t] * 3, a1 = idx[t + 1] * 3, a2 = idx[t + 2] * 3;
+      var ux = pos[a1] - pos[a0], uy = pos[a1 + 1] - pos[a0 + 1], uz = pos[a1 + 2] - pos[a0 + 2];
+      var vx = pos[a2] - pos[a0], vy = pos[a2 + 1] - pos[a0 + 1], vz = pos[a2 + 2] - pos[a0 + 2];
+      var fnx = uy * vz - uz * vy, fny = uz * vx - ux * vz, fnz = ux * vy - uy * vx;
+      [a0, a1, a2].forEach(function (o3) {
+        nor[o3] += fnx; nor[o3 + 1] += fny; nor[o3 + 2] += fnz;
+      });
+    }
+    for (var w = 0; w < cnt; w++) {
+      var nv = normalize3([nor[w * 3], nor[w * 3 + 1], nor[w * 3 + 2]], [0, 0, 1]);
+      nor[w * 3] = nv[0]; nor[w * 3 + 1] = nv[1]; nor[w * 3 + 2] = nv[2];
+    }
+    return {
+      pos: new Float32Array(pos),
+      nor: new Float32Array(nor),
+      col: new Float32Array(col),
+      idx: new Uint16Array(idx),
+      bbox: bboxOf(pos),
+      missing: missing,
+      repaired: repaired,
+      faces: hullIds.length,
+      verts: cnt,
+      dim: 2
+    };
+  }
+
+  function buildMultiPlane(space, coord, subdiv, o) {
+    var gens = space.gens || [];
+    if (gens.length < 2) return meshEmpty(2);
+    if (gens.length > 2) return buildMultiPlaneHull(space, coord, subdiv, o);
+    var S = Math.max(12, Math.round(subdiv || 6));
+    var offV = space.offset || [0, 0, 0];
+    var gi = gens[0], gj = gens[1];
+    var pos = [], col = [], idx = [];
+    var missing = 0, repaired = 0;
+    var grid = [];
+    for (var a = 0; a <= S; a++) {
+      grid[a] = [];
+      for (var b = 0; b <= S; b++) {
+        var sa = a / S, sb = b / S;
+        var xyz = [offV[0] + gi[0] * sa + gj[0] * sb,
+                   offV[1] + gi[1] * sa + gj[1] * sb,
+                   offV[2] + gi[2] * sa + gj[2] * sb];
+        var p = pointForXyz(space, coord, xyz, o);
+        var bad = !finite3(p);
+        if (bad && a === 0 && b === 0) {
+          var eps = 1e-6;
+          p = multiClosure(space, coord,
+            [offV[0] + (gi[0] + gj[0]) * eps,
+             offV[1] + (gi[1] + gj[1]) * eps,
+             offV[2] + (gi[2] + gj[2]) * eps], o);
+          if (p) repaired++;
+          bad = !finite3(p);
+        }
+        if (bad) {
+          p = multiShrinkPoint(space, coord, xyz, o);
+          if (p) repaired++;
+          bad = !finite3(p);
+        }
+        if (bad) { grid[a][b] = -1; missing++; continue; }
+        var vi = pos.length / 3;
+        pos.push(p[0], p[1], p[2]);
+        var c = space.colorXyz(xyz);
+        col.push(c[0], c[1], c[2]);
+        grid[a][b] = vi;
+      }
+    }
+    for (var a3 = 0; a3 < S; a3++) for (var b3 = 0; b3 < S; b3++) {
+      var i0 = grid[a3][b3], i1 = grid[a3 + 1][b3], i2 = grid[a3 + 1][b3 + 1], i3 = grid[a3][b3 + 1];
+      if (i0 < 0 || i1 < 0 || i2 < 0 || i3 < 0) continue;
+      idx.push(i0, i1, i2, i0, i2, i3);
+    }
+    var cnt = pos.length / 3;
+    var norArr = new Float64Array(cnt * 3);
+    for (var t = 0; t < idx.length; t += 3) {
+      var a0 = idx[t] * 3, a1 = idx[t + 1] * 3, a2 = idx[t + 2] * 3;
+      var ux = pos[a1] - pos[a0], uy = pos[a1 + 1] - pos[a0 + 1], uz = pos[a1 + 2] - pos[a0 + 2];
+      var vx = pos[a2] - pos[a0], vy = pos[a2 + 1] - pos[a0 + 1], vz = pos[a2 + 2] - pos[a0 + 2];
+      var fnx = uy * vz - uz * vy, fny = uz * vx - ux * vz, fnz = ux * vy - uy * vx;
+      [a0, a1, a2].forEach(function (o3) {
+        norArr[o3] += fnx; norArr[o3 + 1] += fny; norArr[o3 + 2] += fnz;
+      });
+    }
+    var nor = [];
+    for (var w = 0; w < cnt; w++) {
+      var nv = normalize3([norArr[w * 3], norArr[w * 3 + 1], norArr[w * 3 + 2]], [0, 0, 1]);
+      nor.push(nv[0], nv[1], nv[2]);
+    }
+    return {
+      pos: new Float32Array(pos),
+      nor: new Float32Array(nor),
+      col: new Float32Array(col),
+      idx: new Uint16Array(idx),
+      bbox: bboxOf(pos),
+      missing: missing,
+      repaired: repaired,
+      faces: 1,
+      verts: cnt,
+      dim: 2
+    };
+  }
+
   function buildMultiSurface(space, coord, subdiv, o) {
+    var dim = space.dim;
+    if (dim === undefined) dim = multiDim(space.gens || []);
+    if (dim === 1) return buildMultiLine(space, coord, subdiv, o);
+    if (dim === 2) return buildMultiPlane(space, coord, subdiv, o);
     var S = Math.max(1, subdiv || 6);
     var gens = space.gens || [];
     var n = gens.length;
@@ -1236,8 +2021,104 @@
     };
   }
 
-  /* 面片网格线：每片画边界 + 中线 */
+  /* 面片网格线：dim 1 画中心线，dim 2 画曲面网格，dim 3 每片面画边界 + 中线 */
+  function buildMultiLineGrid(space, coord, subdiv, o) {
+    var gens = space.gens || [];
+    if (!gens.length) return { pos: new Float32Array(0) };
+    var offV = space.offset || [0, 0, 0];
+    var seg = [0, 0, 0];
+    for (var g = 0; g < gens.length; g++) {
+      seg[0] += gens[g][0]; seg[1] += gens[g][1]; seg[2] += gens[g][2];
+    }
+    var M = Math.max(32, Math.round(subdiv || 6) * 4);
+    var pos = [], prev = null;
+    for (var i = 0; i <= M; i++) {
+      var t = i / M;
+      var xyz = [offV[0] + seg[0] * t, offV[1] + seg[1] * t, offV[2] + seg[2] * t];
+      var p = pointForXyz(space, coord, xyz, o);
+      if (!finite3(p) && i === 0) {
+        var eps = 1e-6;
+        p = multiClosure(space, coord,
+          [offV[0] + seg[0] * eps, offV[1] + seg[1] * eps, offV[2] + seg[2] * eps], o);
+      }
+      if (!finite3(p)) { prev = null; continue; }
+      if (prev) pos.push(prev[0], prev[1], prev[2], p[0], p[1], p[2]);
+      prev = p;
+    }
+    return { pos: new Float32Array(pos) };
+  }
+
+  function buildMultiPlaneGrid(space, coord, subdiv, o) {
+    var gens = space.gens || [];
+    if (gens.length < 2) return { pos: new Float32Array(0) };
+    var offV = space.offset || [0, 0, 0];
+    var pos = [];
+    if (gens.length > 2) {
+      var zon = planarZonogon(space);
+      if (!zon) return { pos: new Float32Array(0) };
+      var allDir = [0, 0, 0];
+      gens.forEach(function (g) { allDir[0] += g[0]; allDir[1] += g[1]; allDir[2] += g[2]; });
+      function hullPt(xyz) {
+        var p = pointForXyz(space, coord, xyz, o);
+        var atCorner = Math.abs(xyz[0] - offV[0]) < 1e-12 &&
+                       Math.abs(xyz[1] - offV[1]) < 1e-12 &&
+                       Math.abs(xyz[2] - offV[2]) < 1e-12;
+        if (!finite3(p) && atCorner) {
+          var eps = 1e-6;
+          p = multiClosure(space, coord,
+            [xyz[0] + allDir[0] * eps, xyz[1] + allDir[1] * eps, xyz[2] + allDir[2] * eps], o);
+        }
+        return finite3(p) ? p : null;
+      }
+      var hp = zon.points.map(hullPt);
+      var cp = hullPt(zon.center);
+      for (var h = 0; h < hp.length; h++) {
+        var h1 = hp[h], h2 = hp[(h + 1) % hp.length];
+        if (h1 && h2) pos.push(h1[0], h1[1], h1[2], h2[0], h2[1], h2[2]);
+        if (cp && h1) pos.push(cp[0], cp[1], cp[2], h1[0], h1[1], h1[2]);
+      }
+      return { pos: new Float32Array(pos) };
+    }
+    var gi = gens[0], gj = gens[1];
+    function at(u, v) {
+      var xyz = [offV[0] + gi[0] * u + gj[0] * v,
+                 offV[1] + gi[1] * u + gj[1] * v,
+                 offV[2] + gi[2] * u + gj[2] * v];
+      var p = pointForXyz(space, coord, xyz, o);
+      if (!finite3(p) && u === 0 && v === 0) {
+        var eps = 1e-6;
+        p = multiClosure(space, coord,
+          [offV[0] + (gi[0] + gj[0]) * eps,
+           offV[1] + (gi[1] + gj[1]) * eps,
+           offV[2] + (gi[2] + gj[2]) * eps], o);
+      }
+      if (!finite3(p)) p = multiShrinkPoint(space, coord, xyz, o);
+      return finite3(p) ? p : null;
+    }
+    var steps = [0, 1 / 3, 2 / 3, 1];
+    var NSEG = 12;
+    steps.forEach(function (s) {
+      var prev = null, k;
+      for (k = 0; k <= NSEG; k++) {
+        var p = at(k / NSEG, s);
+        if (p && prev) pos.push(prev[0], prev[1], prev[2], p[0], p[1], p[2]);
+        prev = p;
+      }
+      prev = null;
+      for (k = 0; k <= NSEG; k++) {
+        var q = at(s, k / NSEG);
+        if (q && prev) pos.push(prev[0], prev[1], prev[2], q[0], q[1], q[2]);
+        prev = q;
+      }
+    });
+    return { pos: new Float32Array(pos) };
+  }
+
   function buildMultiGrid(space, coord, subdiv, o) {
+    var dim = space.dim;
+    if (dim === undefined) dim = multiDim(space.gens || []);
+    if (dim === 1) return buildMultiLineGrid(space, coord, subdiv, o);
+    if (dim === 2) return buildMultiPlaneGrid(space, coord, subdiv, o);
     var S = Math.max(1, subdiv || 6);
     var faces = multiFaces(space.gens || []);
     var pos = [];
@@ -1337,6 +2218,11 @@
     ]);
   }
 
+  function orbitUp(yaw, pitch) {
+    var sp = Math.sin(pitch), cp = Math.cos(pitch);
+    return [-sp * Math.sin(yaw), cp, -sp * Math.cos(yaw)];
+  }
+
   function lookAt(eye, center, up) {
     var zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2];
     var zl = Math.hypot(zx, zy, zz) || 1;
@@ -1398,6 +2284,7 @@
     buildGrid: buildGrid,
     makePointerSpace: makePointerSpace,
     dataPoints: dataPoints,
+    buildXyHorseshoe: buildXyHorseshoe,
     pointForXyz: pointForXyz,
     buildCustom: buildCustom,
     buildCustomGrid: buildCustomGrid,
@@ -1407,9 +2294,12 @@
     multiUnit: multiUnit,
     solvePinned: solvePinned,
     pinnedRange: pinnedRange,
+    solveCoupled: solveCoupled,
+    coupledRange: coupledRange,
     makeMultiSpace: makeMultiSpace,
     mergeCollinear: mergeCollinear,
     parsePrimaries: parsePrimaries,
+    inferPrimaryName: inferPrimaryName,
     previewForXy: previewForXy,
     encodeMulti: encodeMulti,
     decodeMulti: decodeMulti,
@@ -1424,6 +2314,7 @@
     fmtTick: fmtTick,
     perspective: perspective,
     ortho: ortho,
+    orbitUp: orbitUp,
     lookAt: lookAt,
     mul4: mul4,
     ORTHO_EYE: ORTHO_EYE

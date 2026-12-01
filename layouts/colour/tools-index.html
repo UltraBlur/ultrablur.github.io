@@ -9,6 +9,11 @@
 {{/* 色域数量取自实际入表的空间，施工中条目在正式环境不计入 */}}
 {{ $gamutCount := len (partial "tool-spaces.html" (dict "scope" "all")).spaces }}
 {{ $sm := transform.Unmarshal (os.ReadFile "static/smpte/data/meta.json") }}
+{{/* CMF 观察者数与显示基材数取自数据文件，描述里的数字由这两行算出来 */}}
+{{ $cmfSets := 0 }}
+{{ $cmfDisps := 0 }}
+{{ with hugo.Data.cmf }}{{ $cmfSets = len .sets }}{{ end }}
+{{ with hugo.Data.displaySpds }}{{ $cmfDisps = len .displays }}{{ end }}
 {{/* 标题一律取页面自己的 .Title；这里只维护说明、能力标签，按 slug 挂上去。
      页面不存在（未建、draft、内部页不在公开分支）就不渲染条目，避免死链。
      所以新增工具时：写好页面，再往下面两个 slice 里加一行即可。
@@ -30,11 +35,21 @@
     "end" "Overlay OETF and EOTF curves across 5 y-axes — linear/log cd/m², relative peak, stops, and PQ code — with per-space selection and live parameter readouts."
     "zhtags" (slice "OETF / EOTF" "多空间叠图" "公式参数")
     "entags" (slice "OETF / EOTF" "Multi-curve" "Parameters"))
+  (dict "slug" "cmf"
+    "zhd" (printf "叠加 %d 套标准观察者（CIE 1931、CIE 1964、CIE 2015 2°/10°、Judd-Vos 1978、Potera 10°）的光谱三刺激值曲线与光谱轨迹，再模拟 %d 种显示基材（含 Sony BVM-HX3110、CINITY X LED 实测光谱）的观察者同色异谱失效，给出 Δu′v′、ΔE00、ΔCCT 与替代白点。" $cmfSets $cmfDisps)
+    "end" (printf "Overlay the colour-matching functions and spectral loci of %d observers (CIE 1931, CIE 1964, CIE 2015 2°/10°, Judd-Vos 1978, Potera 10°), then simulate observer metamerism failure across %d display spectra (including measured Sony BVM-HX3110 and CINITY X LED panels) with Δu′v′, ΔE00, ΔCCT, and an alternative white point." $cmfSets $cmfDisps)
+    "zhtags" (slice "1 nm 积分" "OMF Δu′v′" "替代白点")
+    "entags" (slice "1 nm integration" "OMF Δu′v′" "Alternative white point"))
   (dict "slug" "inspector"
     "zhd" "在 HSV、LCH、OKLCH、CAM02 JMH、Hellwig JMH 与 JzCH 六种选色平面上通过色相轮与彩度切面取色，同步换算全模型坐标并灰显超色域区域。"
     "end" "Pick colours via hue wheel and chroma-lightness slice across six picking planes (HSV, LCH, OKLCH, CAM02 JMH, Hellwig JMH, JzCH), with live cross-model coordinates and out-of-gamut clipping."
     "zhtags" (slice "色相轮 + 切片" "全模型换算" "超色域裁切")
     "entags" (slice "Wheel & slice" "All models" "Out-of-gamut"))
+  (dict "slug" "transform-gen"
+    "zhd" "把任意两个色彩空间之间的转换生成为自包含的 CTL / DCTL 文件或 FilmLight .fltransform；解码、3×3 色域与白点适应矩阵、编码全部按官方解析公式写进文件。"
+    "end" "Generate a self-contained CTL / DCTL file, or a FilmLight .fltransform, for any two colour spaces: decode, 3×3 gamut and CAT matrix, and encode are all written out from the official analytic formulas."
+    "zhtags" (slice "CTL / DCTL" "解析传递函数" "自定义原色")
+    "entags" (slice "CTL / DCTL" "Analytic transfers" "Custom primaries"))
   (dict "slug" "smpte"
     "zhd" (printf "收录 %d 部标准 / %s 个版本，支持按编号、标题、Scope 与关键词检索元数据，按类型、状态和年份筛选并直达 pub.smpte.org。" (int $sm.families) (lang.FormatNumber 0 (int $sm.versions)))
     "end" (printf "Search metadata across %d standards in %s versions by number, title, scope, or keywords, filter by type, status, and year, and jump straight to pub.smpte.org." (int $sm.families) (lang.FormatNumber 0 (int $sm.versions)))

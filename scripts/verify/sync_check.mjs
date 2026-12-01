@@ -103,6 +103,43 @@ if (gammaZh.includes('纯幂数值对照') || gammaEn.includes('Pure-power compa
   console.log('  – 跳过纯幂码差文案：页面已移除该段');
 }
 
+/* 变换代码生成器：格式数、页面与模板的一致性、.flspace 名称来源 */
+const tgenTpl = read('layouts/colour/transform-gen.html');
+const tgenFmt = new Set([...tgenTpl.matchAll(/data-fmt="([a-z]+)"/g)].map((m) => m[1]));
+expect('变换代码生成器支持三种格式', tgenFmt.size === 3 && ['ctl', 'dctl', 'fltransform'].every((f) => tgenFmt.has(f)),
+  [...tgenFmt].join(','));
+for (const p of ['content/tools/transform-gen/index.md', 'content/en/tools/transform-gen/index.md']) {
+  const t = read(p);
+  expect(`变换代码生成器入口页可发布：${p}`, /^draft\s*=\s*false/m.test(t) && /^layout\s*=\s*"transform-gen"/m.test(t));
+}
+expect('工具索引列出变换代码生成器', /dict "slug" "transform-gen"/.test(toolsIndex));
+expect('工具索引描述提到 CTL 与 DCTL', /CTL/.test(toolsIndex) && /DCTL/.test(toolsIndex));
+expect('tool-spaces 透传 sourceSpace（.fltransform 命名用）', /"sourceSpace"/.test(read('layouts/partials/tool-spaces.html')));
+expect('变换代码生成器接进侧栏', /\$toolSlugs\s*:=.*"transform-gen"/.test(read('layouts/partials/colour-nav.html')));
+
+/* CMF 预览器：观察者数、显示基材数都从 data/ 算，描述不许写死另一份 */
+const cmfSets = readJSON('data/cmf.json').sets.length;
+const cmfDisps = readJSON('data/displaySpds.json').displays.length;
+const cmfTpl = read('layouts/colour/cmf.html');
+const cmfJs = read('assets/js/tool-cmf.js');
+expect('CMF 预览器入口页可发布',
+  /^draft\s*=\s*false/m.test(read('content/tools/cmf/index.md')) &&
+  /^draft\s*=\s*false/m.test(read('content/en/tools/cmf/index.md')) &&
+  /^layout\s*=\s*"cmf"/m.test(read('content/tools/cmf/index.md')));
+expect('CMF 预览器接进侧栏', /\$toolSlugs\s*:=.*"cmf"/.test(read('layouts/partials/colour-nav.html')));
+expect('工具索引列出 CMF 预览器', /dict "slug" "cmf"/.test(toolsIndex));
+expect('工具索引的 CMF 观察者数从数据取', /with hugo\.Data\.cmf\s*\}\}\{\{\s*\$cmfSets = len \.sets/.test(toolsIndex));
+expect('工具索引的显示基材数从数据取', /with hugo\.Data\.displaySpds\s*\}\}\{\{\s*\$cmfDisps = len \.displays/.test(toolsIndex));
+expect('CMF 模板下发数据文件', /hugo\.Data\.cmf/.test(cmfTpl) && /hugo\.Data\.displaySpds/.test(cmfTpl));
+const cmfGrid = readJSON('data/cmf.json').meta.grid;
+const spdGrid = readJSON('data/displaySpds.json').meta.grid;
+expect('CMF 与显示 SPD 的波长网格一致',
+  cmfGrid.start === 380 && cmfGrid.end === 780 && cmfGrid.step === 1 && cmfGrid.count === 401 &&
+  JSON.stringify(cmfGrid) === JSON.stringify(spdGrid), JSON.stringify(cmfGrid));
+/* Apple CMF 是内部数据（本地 assets/js/local/，不入库），公开数据文件里不许出现 */
+expect('公开 CMF 数据不含 Apple 观察者', !/apple/i.test(read('data/cmf.json')));
+expect('CMF 页面不重复实现积分与矩阵', !/function integrate\(/.test(cmfJs) && !/function inv3\(/.test(cmfJs));
+
 const ptr = readJSON('data/pointerGamut.json');
 const munsell = readJSON('data/munsellRenotation.json');
 expect('Pointer 实测点数与描述一致', ptr.lch?.length === 576 && toolsIndex.includes('576'), `data ${ptr.lch?.length}`);
@@ -407,13 +444,17 @@ if (builtDir) {
     gamutCount++;
   }
   const has = (needle) => descs.some((d) => d.includes(needle));
-  const expectTools = 5 + (exists('content/tools/drt/index.md') ? 1 : 0);
+  const expectTools = 7 + (exists('content/tools/drt/index.md') ? 1 : 0);
   expect('工具页公开描述条数与本地页面一致', descs.length === expectTools, `实际 ${descs.length}，期望 ${expectTools}`);
   expect('色体积描述与坐标/叠加层一致', has(`${coordCount} 种坐标`) && has(`${CN[overlayCount]}种叠加层`));
   expect('色域比对描述与数据一致', has(`全部 ${gamutCount} 个色域`), `期望 ${gamutCount}`);
   expect('传递函数描述与纵轴数一致', has(`${axisCount} 种纵轴`));
   expect('取色读数描述与平面数一致', has(`${CN[planeCount]}种选色平面`));
   expect('SMPTE 描述与 meta 一致', has(`${meta.families} 部标准 / ${fmt(meta.versions)} 个版本`));
+  const cmfDataSets = JSON.parse(fs.readFileSync(path.join(root, 'data/cmf.json'), 'utf8')).sets.length;
+  const cmfDataDisps = JSON.parse(fs.readFileSync(path.join(root, 'data/displaySpds.json'), 'utf8')).displays.length;
+  expect('CMF 描述与数据一致', has(`${cmfDataSets} 套标准观察者`) && has(`${cmfDataDisps} 种显示基材`),
+    `期望 ${cmfDataSets} / ${cmfDataDisps}`);
 
   /* 取色读数：仅收录显示原色（原色均在可见光谱轨迹内，不含相机/工作空间/ACES 虚原色） */
   const inspHtml = fs.readFileSync(path.join(builtRoot, 'tools/inspector/index.html'), 'utf8');

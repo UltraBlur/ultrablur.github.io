@@ -1,0 +1,189 @@
+{{ define "head_resources" }}
+{{ $css := resources.Get "css/colour.css" | minify | fingerprint }}
+<link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+{{ $state := resources.Get "js/lib/tool-state.js" | minify | fingerprint }}
+<script defer src="{{ $state.RelPermalink }}" integrity="{{ $state.Data.Integrity }}"></script>
+{{ $math := resources.Get "js/lib/cmf-math.js" | minify | fingerprint }}
+<script defer src="{{ $math.RelPermalink }}" integrity="{{ $math.Data.Integrity }}"></script>
+{{ $models := resources.Get "js/colour-models.js" | minify | fingerprint }}
+<script defer src="{{ $models.RelPermalink }}" integrity="{{ $models.Data.Integrity }}"></script>
+{{/* 内部版：Apple CMF 只存在于本地（assets/js/local/，不入库）；hugo server 下自动加载。 */}}
+{{ if hugo.IsServer }}{{ $apple := "assets/js/local/apple-cmf.js" }}{{ if os.FileExists $apple }}
+{{ $appleJs := resources.FromString "js/local/apple-cmf.js" (readFile $apple) | minify | fingerprint }}
+<script defer src="{{ $appleJs.RelPermalink }}" integrity="{{ $appleJs.Data.Integrity }}"></script>
+{{ end }}{{ end }}
+{{ $js := resources.Get "js/tool-cmf.js" | minify | fingerprint }}
+<script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
+{{ end }}
+{{ define "section_title" }}<!-- -->{{ end }}
+{{ define "section_content" }}
+{{ $en := eq .Params.variant "en" }}
+{{ $lang := cond $en "en" "zh" }}
+<div class="c-page c-page--wide" data-lang="{{ $lang }}">
+  <div class="c-layout">
+    {{ partial "colour-nav.html" (dict "ctx" . "current" "" "en" $en) }}
+    <div class="c-main">
+      {{ partial "colour-crumb.html" (dict
+        "ctx" .
+        "en" $en
+        "items" (slice (dict "title" (cond $en "Tools" "工具") "url" (cond $en "/en/tools/" "/tools/" | relURL)))
+      ) }}
+      <header class="c-hero"><h1>{{ .Title }}</h1></header>
+      <p class="c-intro">{{ cond $en
+        "Compare colour-matching functions (CMF) across observers, and simulate observer metamerism failure (OMF) across display spectra and uniform colour spaces."
+        "对比各观察者的光谱三刺激值（CMF），并在多种显示基材与均匀色空间中模拟观察者同色异谱失效（OMF）。" }}</p>
+      <script type="application/json" id="cmf-data">{{ dict "cmfs" hugo.Data.cmf "spds" hugo.Data.displaySpds "lang" $lang | jsonify | safeJS }}</script>
+      <div class="c-cmf" data-cmf>
+
+        <nav class="c-cmf-tabs" data-tab-nav aria-label="{{ cond $en "Tool mode" "工具模块" }}">
+          <button type="button" class="is-on" data-tab="omf">{{ cond $en "Display SPD & OMF" "显示光谱与 OMF 模拟" }}</button>
+          <button type="button" data-tab="cmf">{{ cond $en "CMF preview" "CMF 预览" }}</button>
+        </nav>
+
+        <div data-pane="omf">
+          <section class="c-cmf-sec">
+            <div class="c-cmf-head">
+              <h2 class="c-cmf-title">{{ cond $en "1 · Dual-display SPD & OMF" "一 · 双屏光谱与 OMF 模拟" }}</h2>
+              <div class="c-ctl">
+                <label>{{ cond $en "Calibration" "标定" }} <select data-cal></select></label>
+                <label>{{ cond $en "Evaluating" "评估" }} <select data-obs></select></label>
+                <label>{{ cond $en "Display A" "显示 A" }} <select data-a></select></label>
+                <label>{{ cond $en "Display B" "显示 B" }} <select data-b></select></label>
+                <label>{{ cond $en "Target" "目标" }} <select data-target></select></label>
+                <label class="c-cmf-check"><input type="checkbox" data-cmfbg> {{ cond $en "Overlay CMF" "叠加 CMF" }}</label>
+                <span class="c-seg" data-scale-mode title="{{ cond $en "Δu′v′ plot scale" "Δu′v′ 比例尺" }}">
+                  <button type="button" data-scale="0.012">±0.012</button>
+                  <button type="button" data-scale="0.025">±0.025</button>
+                  <button type="button" data-scale="auto">{{ cond $en "Auto" "自动" }}</button>
+                </span>
+              </div>
+            </div>
+            <details class="c-cmf-custom">
+              <summary>{{ cond $en "Custom Gaussian SPD for B" "自定义 B 高斯光谱" }}</summary>
+              <div class="c-cmf-sliders" data-sliders></div>
+              <p class="c-cmf-note">{{ cond $en
+                "Normalised to D65 at equal drive (1, 1, 1) under CIE 1931 2°."
+                "等驱动 (1, 1, 1) 在 CIE 1931 2° 下归一到 D65。" }}</p>
+            </details>
+            <div class="c-cmf-pair c-cmf-pair--spd">
+              <figure class="c-cmf-fig">
+                <svg class="c-cmf-spd" viewBox="0 0 760 300" role="img"
+                  aria-label="{{ cond $en "Matched spectra of display A and B" "A、B 两台显示器的匹配光谱" }}"></svg>
+                <figcaption class="c-cmf-cap" data-spd-cap></figcaption>
+              </figure>
+              <figure class="c-cmf-fig c-cmf-fig--zoom">
+                <svg class="c-cmf-uv" viewBox="0 0 440 440" role="img"
+                  aria-label="{{ cond $en "Fixed-scale Δu′v′ offset from A" "固定比例尺 Δu′v′ 偏移图" }}"></svg>
+                <figcaption class="c-cmf-cap" data-zoom-cap></figcaption>
+              </figure>
+            </div>
+            <div class="c-cmf-wstrip-wrap">
+              <div class="c-cmf-wstrip-head">
+                <span class="c-cmf-sub">{{ cond $en "Cross-observer white sRGB preview (Ref = A adapted to sRGB D65, A left / B right)" "跨 CMF 白色色差预览（sRGB，以 A 为参考白，左 A / 右 B，点击切换评估观察者）" }}</span>
+              </div>
+              <div class="c-cmf-wstrip" data-white-strip></div>
+            </div>
+            <div class="c-cmf-panel" data-omf-panel></div>
+            <div class="c-cmf-field-head">
+              <h3 class="c-cmf-sub">{{ cond $en "Gamut OMF distribution · ColorChecker 24 & ΔE₀₀ vs chroma" "色域内 OMF 分布 · ColorChecker 24 色与 ΔE₀₀–彩度散点" }}</h3>
+              <span class="c-seg" data-adapt-mode>
+                <button type="button" data-adapt="none">{{ cond $en "Side-by-side (no adapt)" "并排无适应" }}</button>
+                <button type="button" data-adapt="vonkries">{{ cond $en "Adapted (von Kries)" "单屏适应 (von Kries)" }}</button>
+              </span>
+            </div>
+            <div class="c-cmf-pair c-cmf-pair--field">
+              <figure class="c-cmf-fig">
+                <div class="c-cmf-cc24" data-cc24></div>
+                <figcaption class="c-cmf-cap" data-cc24-cap></figcaption>
+              </figure>
+              <figure class="c-cmf-fig">
+                <svg class="c-cmf-scatter" viewBox="0 0 460 285" role="img"
+                  aria-label="{{ cond $en "ΔE₀₀ vs chroma C* across sRGB gamut" "色域采样点 ΔE₀₀ 随彩度 C* 分布" }}"></svg>
+                <figcaption class="c-cmf-cap" data-scatter-cap></figcaption>
+              </figure>
+            </div>
+          </section>
+
+          <section class="c-cmf-sec">
+            <div class="c-cmf-head">
+              <h2 class="c-cmf-title">{{ cond $en "2 · Single-display multi-CMF D65 calibration (UCS plane)" "二 · 单屏多 CMF 校准到 D65（UCS 平面）" }}</h2>
+              <div class="c-ctl">
+                <label>{{ cond $en "Display" "显示器" }} <select data-mcal-disp></select></label>
+                <label>{{ cond $en "Evaluating observer" "评估观察者" }} <select data-mcal-ref></select></label>
+                <label>{{ cond $en "UCS plane" "UCS 平面" }}
+                  <select data-mcal-ucs>
+                    <option value="lab">CIELAB (a*, b*)</option>
+                    <option value="cam16ucs">CAM16-UCS (a′, b′)</option>
+                    <option value="jzazbz">Jzazbz (az, bz)</option>
+                    <option value="oklab">Oklab (a, b)</option>
+                    <option value="ipt">IPT (P, T)</option>
+                    <option value="sucs">sUCS (a, b)</option>
+                    <option value="uv76">CIE 1976 UCS (Δu′, Δv′)</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div class="c-cmf-pair c-cmf-pair--mcal">
+              <figure class="c-cmf-fig c-cmf-fig--mcal">
+                <svg class="c-cmf-mcal-svg" viewBox="0 0 460 460" role="img"
+                  aria-label="{{ cond $en "Multi-CMF D65 calibration scatter in UCS plane" "单屏多 CMF 校准 D65 的 UCS 平面散点图" }}"></svg>
+                <figcaption class="c-cmf-cap" data-mcal-cap></figcaption>
+              </figure>
+              <div class="c-cmf-mcal-side" data-mcal-table></div>
+            </div>
+            <div class="c-cmf-mcal-wall-wrap">
+              <div class="c-cmf-field-head c-cmf-mcal-wall-head">
+                <h3 class="c-cmf-sub">{{ cond $en "Calibrated white-point preview (sRGB, leftmost = true D65, right = calibrated CMFs)" "各 CMF 校准白点大色块预览（sRGB，最左 = 真实 D65，其余 = 各 CMF 校准结果）" }}</h3>
+              </div>
+              <div class="c-cmf-mcal-wall" data-mcal-wall></div>
+            </div>
+          </section>
+
+          <section class="c-cmf-sec">
+            <div class="c-cmf-head">
+              <h2 class="c-cmf-title">{{ cond $en "3 · Display × Observer OMF matrix" "三 · 全基材 × 全观察者 OMF 矩阵" }}</h2>
+              <span class="c-cmf-cap" data-matrix-cap></span>
+            </div>
+            <div class="c-cmf-matrix-wrap" data-matrix></div>
+          </section>
+        </div>
+
+        <div data-pane="cmf" hidden>
+          <section class="c-cmf-sec">
+            <div class="c-cmf-head">
+              <h2 class="c-cmf-title">{{ cond $en "CMF curves" "CMF 曲线对比" }}</h2>
+              <div class="c-ctl">
+                <label>{{ cond $en "Baseline" "基准观察者" }} <select data-diff-base></select></label>
+                <span class="c-seg c-cmf-modes" data-mode>
+                  <button type="button" data-mode="abs">{{ cond $en "Absolute" "绝对值" }}</button>
+                  <button type="button" data-mode="diff">{{ cond $en "Diff" "差值" }}</button>
+                </span>
+                <span class="c-seg" data-layout-mode>
+                  <button type="button" data-layout="combined">{{ cond $en "Combined" "合图" }}</button>
+                  <button type="button" data-layout="split">{{ cond $en "Split" "分通道" }}</button>
+                </span>
+              </div>
+            </div>
+            <div class="c-cmf-picks" data-picks></div>
+            <figure class="c-cmf-fig">
+              <svg class="c-cmf-curves" viewBox="0 0 760 360" role="img"
+                aria-label="{{ cond $en "Colour-matching functions by wavelength" "各观察者的 CMF 曲线" }}"></svg>
+              <figcaption class="c-cmf-cap" data-curve-cap></figcaption>
+            </figure>
+            <p class="c-cmf-read" data-curve-read></p>
+          </section>
+        </div>
+
+        <section class="c-cmf-sec c-cmf-sec--note">
+          <details class="c-cmf-sources-box">
+            <summary>{{ cond $en "Sources & definitions" "数据来源与口径" }}</summary>
+            <ul class="c-cmf-sources" data-sources></ul>
+          </details>
+        </section>
+
+      </div>
+    </div>
+  </div>
+  <script>document.documentElement.lang = "{{ $lang }}";</script>
+</div>
+{{ end }}

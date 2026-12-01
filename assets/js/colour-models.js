@@ -542,7 +542,7 @@
     var Nc = opts.Nc16 === undefined ? opts.Nc : opts.Nc16;
 
     var RGBw = mulv(CAT16, whiteAbs);
-    var D = F * (1 - (1 / 3.6) * Math.exp((-La - 42) / 92));
+    var D = opts.D !== undefined ? opts.D : F * (1 - (1 / 3.6) * Math.exp((-La - 42) / 92));
     D = Math.max(0, Math.min(1, D));
     var Yw = whiteAbs[1];
     var DRGB = [

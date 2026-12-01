@@ -37,6 +37,8 @@ for dir in static/internal/tools/*/ static/internal/en/tools/*/; do
   slug=$(basename "$dir")
   # 公开站与内部站双开的页面：公开构建里本来就有同名页
   [ "$slug" = "gamut-volume" ] && continue
+  # CMF 同样双开：公开版无 Apple 数据，内部版由 build_protected 注入
+  [ "$slug" = "cmf" ] && continue
   for prefix in "$pub/tools" "$pub/en/tools"; do
     if [ -f "$prefix/$slug/index.html" ]; then
       # Hugo 别名页只是 canonical + refresh 跳转，不含页面正文

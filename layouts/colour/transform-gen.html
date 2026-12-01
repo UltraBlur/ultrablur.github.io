@@ -1,0 +1,205 @@
+{{ define "head_resources" }}
+{{ $css := resources.Get "css/colour.css" | minify | fingerprint }}
+<link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+{{ $cat := resources.Get "js/lib/cat.js" | minify | fingerprint }}
+<script defer src="{{ $cat.RelPermalink }}" integrity="{{ $cat.Data.Integrity }}"></script>
+{{ $ta := resources.Get "js/lib/transfer-analytic.js" | minify | fingerprint }}
+<script defer src="{{ $ta.RelPermalink }}" integrity="{{ $ta.Data.Integrity }}"></script>
+{{ $cg := resources.Get "js/lib/transform-codegen.js" | minify | fingerprint }}
+<script defer src="{{ $cg.RelPermalink }}" integrity="{{ $cg.Data.Integrity }}"></script>
+{{ $custom := resources.Get "js/lib/custom-gamut.js" | minify | fingerprint }}
+<script defer src="{{ $custom.RelPermalink }}" integrity="{{ $custom.Data.Integrity }}"></script>
+{{ $ts := resources.Get "js/lib/tool-state.js" | minify | fingerprint }}
+<script defer src="{{ $ts.RelPermalink }}" integrity="{{ $ts.Data.Integrity }}"></script>
+{{ $js := resources.Get "js/tool-transform-gen.js" | minify | fingerprint }}
+<script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
+{{ end }}
+{{ define "section_title" }}<!-- -->{{ end }}
+{{ define "section_content" }}
+{{ $en := eq .Params.variant "en" }}
+{{ $lang := cond $en "en" "zh" }}
+{{ $data := partial "tool-spaces.html" (dict "scope" "all" "en" $en) }}
+{{/* 自定义空间也能复用站内曲线的参数默认值：把 LogC3 全档位系数一起下发 */}}
+{{ $logc := dict }}
+{{ range hugo.Data.logcEI }}
+  {{ $row := dict "cut" (float .cut) "a" (float .a) "b" (float .b) "c" (float .c) "d" (float .d) "e" (float .e) "f" (float .f) "clip" (float .clip) }}
+  {{ $logc = merge $logc (dict (string .ei) $row) }}
+{{ end }}
+<div class="c-page" data-lang="{{ $lang }}">
+  <div class="c-layout">
+    {{ partial "colour-nav.html" (dict "ctx" . "current" "" "en" $en) }}
+    <div class="c-main">
+      {{ partial "colour-crumb.html" (dict
+        "ctx" .
+        "en" $en
+        "items" (slice (dict "title" (cond $en "Tools" "工具") "url" (cond $en "/en/tools/" "/tools/" | relURL)))
+      ) }}
+      <header class="c-hero"><h1>{{ .Title }}</h1></header>
+      <p class="c-intro">{{ cond $en
+        "Generate a colour space conversion as a self-contained CTL or DCTL file, or as a FilmLight .fltransform. The pipeline is fixed: input decode (non-linear to linear), a 3x3 colour space and CAT matrix, output encode (linear to non-linear). No tone mapping and no gamut mapping; the optional clamp is off by default. Every transfer function is the official analytic formula — no sampled tables."
+        "把色彩空间转换生成为自包含的 CTL / DCTL 文件，或 FilmLight .fltransform。管线固定：输入解码（非线性 → 线性）→ 3×3 色域 + 白点适应矩阵 → 输出编码（线性 → 非线性）。不做 tone mapping，也不做色域压缩；可选限幅默认关闭。所有传递函数都用官方解析公式，不用采样表。" }}</p>
+
+      <div class="c-cvt c-tgen" data-tgen>
+        <div class="c-tgen-bar">
+          <div class="c-seg c-tgen-fmt" role="group" aria-label="{{ cond $en "Output format" "输出格式" }}">
+            <button type="button" data-fmt="ctl" class="is-on">CTL (.ctl)</button>
+            <button type="button" data-fmt="dctl">DCTL (.dctl)</button>
+            <button type="button" data-fmt="fltransform">FilmLight (.fltransform)</button>
+          </div>
+          <span class="c-tgen-note c-tgen-fltnote" hidden>{{ cond $en
+            "FilmLight output is a function-type .fltransform: InSpace / OutSpace name the .flspace in use, so check those names against your Baselight installation."
+            "FilmLight 输出是 function 型 .fltransform：InSpace / OutSpace 写的是实际使用的 .flspace 名称，请在 Baselight 环境里核对。" }}</span>
+        </div>
+
+        <div class="c-cvt-cols c-tgen-cols">
+          <section class="c-cvt-panel c-tgen-panel" data-side="src">
+            <h2>{{ cond $en "Input" "输入" }}</h2>
+            <div class="c-seg c-tgen-mode">
+              <button type="button" data-mode="preset" class="is-on">{{ cond $en "Preset" "预设空间" }}</button>
+              <button type="button" data-mode="custom">{{ cond $en "Custom" "自定义空间" }}</button>
+            </div>
+            <div class="c-tgen-preset">
+              <label>{{ cond $en "Colour space" "色域" }}<select class="c-tgen-gamut"></select></label>
+              <label>{{ cond $en "Transfer function" "传递函数" }}<select class="c-tgen-tf"></select></label>
+              <div class="c-tgen-params"></div>
+            </div>
+            <div class="c-tgen-custom" hidden>
+              <label>{{ cond $en "Name" "名称" }}<input type="text" class="c-tgen-cname" spellcheck="false"></label>
+              <div class="c-tgen-prim">
+                <span class="c-tgen-primhead">{{ cond $en "Primaries (x, y)" "原色（x, y）" }}</span>
+                <label>R <input type="number" class="c-tgen-primx" data-i="0" step="0.0001"> <input type="number" class="c-tgen-primy" data-i="0" step="0.0001"></label>
+                <label>G <input type="number" class="c-tgen-primx" data-i="1" step="0.0001"> <input type="number" class="c-tgen-primy" data-i="1" step="0.0001"></label>
+                <label>B <input type="number" class="c-tgen-primx" data-i="2" step="0.0001"> <input type="number" class="c-tgen-primy" data-i="2" step="0.0001"></label>
+              </div>
+              <label>{{ cond $en "White point" "白点" }}<select class="c-tgen-wpreset"></select></label>
+              <label>wx <input type="number" class="c-tgen-wx" step="0.0001"> wy <input type="number" class="c-tgen-wy" step="0.0001"></label>
+              <label>{{ cond $en "Transfer function" "传递函数" }}<select class="c-tgen-ctf"></select></label>
+              <div class="c-tgen-cparams"></div>
+              <label>{{ cond $en "Reference system" "参考体系" }}<select class="c-tgen-ckind">
+                <option value="scene">{{ cond $en "Scene referred" "Scene Referred" }}</option>
+                <option value="display">{{ cond $en "Display referred" "Display Referred" }}</option>
+              </select></label>
+            </div>
+          </section>
+
+          <button type="button" class="c-btn c-tgen-swap" title="{{ cond $en "Swap input and output" "交换输入与输出" }}">↔</button>
+
+          <section class="c-cvt-panel c-tgen-panel" data-side="dst">
+            <h2>{{ cond $en "Output" "输出" }}</h2>
+            <div class="c-seg c-tgen-mode">
+              <button type="button" data-mode="preset" class="is-on">{{ cond $en "Preset" "预设空间" }}</button>
+              <button type="button" data-mode="custom">{{ cond $en "Custom" "自定义空间" }}</button>
+            </div>
+            <div class="c-tgen-preset">
+              <label>{{ cond $en "Colour space" "色域" }}<select class="c-tgen-gamut"></select></label>
+              <label>{{ cond $en "Transfer function" "传递函数" }}<select class="c-tgen-tf"></select></label>
+              <div class="c-tgen-params"></div>
+            </div>
+            <div class="c-tgen-custom" hidden>
+              <label>{{ cond $en "Name" "名称" }}<input type="text" class="c-tgen-cname" spellcheck="false"></label>
+              <div class="c-tgen-prim">
+                <span class="c-tgen-primhead">{{ cond $en "Primaries (x, y)" "原色（x, y）" }}</span>
+                <label>R <input type="number" class="c-tgen-primx" data-i="0" step="0.0001"> <input type="number" class="c-tgen-primy" data-i="0" step="0.0001"></label>
+                <label>G <input type="number" class="c-tgen-primx" data-i="1" step="0.0001"> <input type="number" class="c-tgen-primy" data-i="1" step="0.0001"></label>
+                <label>B <input type="number" class="c-tgen-primx" data-i="2" step="0.0001"> <input type="number" class="c-tgen-primy" data-i="2" step="0.0001"></label>
+              </div>
+              <label>{{ cond $en "White point" "白点" }}<select class="c-tgen-wpreset"></select></label>
+              <label>wx <input type="number" class="c-tgen-wx" step="0.0001"> wy <input type="number" class="c-tgen-wy" step="0.0001"></label>
+              <label>{{ cond $en "Transfer function" "传递函数" }}<select class="c-tgen-ctf"></select></label>
+              <div class="c-tgen-cparams"></div>
+              <label>{{ cond $en "Reference system" "参考体系" }}<select class="c-tgen-ckind">
+                <option value="scene">{{ cond $en "Scene referred" "Scene Referred" }}</option>
+                <option value="display">{{ cond $en "Display referred" "Display Referred" }}</option>
+              </select></label>
+            </div>
+          </section>
+        </div>
+
+        <div class="c-cvt-bridge">
+          <label>{{ cond $en "White adaptation" "白点适应" }}
+            <select class="c-tgen-cat">
+              <option value="bradford">Bradford</option>
+              <option value="cat02">CAT02</option>
+              <option value="cat16">CAT16</option>
+              <option value="von-kries">von Kries</option>
+              <option value="sharp">Sharp</option>
+              <option value="none">{{ cond $en "None, keep XYZ" "不做，保留 XYZ" }}</option>
+            </select>
+          </label>
+          <label>{{ cond $en "Matrix precision" "矩阵精度" }}
+            <select class="c-tgen-prec">
+              <option value="6">6</option>
+              <option value="9" selected>9</option>
+              <option value="12">12</option>
+            </select>
+          </label>
+          <label>{{ cond $en "Clamp output" "输出限幅" }}
+            <select class="c-tgen-clamp">
+              <option value="none">{{ cond $en "None (default)" "不限幅（默认）" }}</option>
+              <option value="out">{{ cond $en "Clamp to [0, 1]" "限幅到 [0, 1]" }}</option>
+            </select>
+          </label>
+          <span class="c-cvt-scope">{{ cond $en
+            "Same-reference conversion only. Scene to display needs a rendering transform, which this tool does not provide; crossing the two systems is allowed but warned."
+            "只做同一参考体系内的换算。场景参考 ↔ 显示参考需要渲染变换，本工具不做；跨体系仍可生成，但会给出告警。" }}</span>
+        </div>
+
+        <p class="c-cvt-warn c-tgen-warn" hidden></p>
+
+        <div class="c-tgen-check">
+          <div>
+            <h2>{{ cond $en "Composed 3×3 matrix" "合成 3×3 矩阵" }}</h2>
+            <table class="c-cvt-table c-tgen-matrix"><tbody></tbody></table>
+            <p class="c-tgen-matrixnote"></p>
+          </div>
+          <div>
+            <h2>{{ cond $en "Self-check points" "测试点自检" }}</h2>
+            <table class="c-cvt-table c-tgen-samples">
+              <thead><tr><th></th><th>{{ cond $en "Input code" "输入码值" }}</th><th>{{ cond $en "Output code" "输出码值" }}</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p class="c-tgen-samplenote">{{ cond $en
+              "Values are computed with the same registry that emits the code, so the preview and the exported file cannot drift."
+              "数值由发射代码的同一套公式算出，预览与导出文件不会漂移。" }}</p>
+          </div>
+        </div>
+
+        <div class="c-tgen-out">
+          <div class="c-tgen-outbar">
+            <label>{{ cond $en "File name" "文件名" }}<input type="text" class="c-tgen-filename" spellcheck="false"></label>
+            <button type="button" class="c-btn c-tgen-copy">{{ cond $en "Copy code" "复制代码" }}</button>
+            <button type="button" class="c-btn c-tgen-download">{{ cond $en "Download" "下载文件" }}</button>
+          </div>
+          <pre class="c-tgen-pre"><code class="c-tgen-code"></code></pre>
+        </div>
+      </div>
+
+      <script type="application/json" id="tgen-data">{{ dict
+        "spaces" $data.spaces
+        "logc" $logc
+        "lang" $lang
+        "strings" (dict
+          "fileName" (cond $en "File name" "文件名")
+          "copied" (cond $en "Copied" "已复制")
+          "copyFail" (cond $en "Copy failed, select the text manually" "复制失败，请手动选择文本")
+          "identity" (cond $en "Identity matrix — the 3×3 multiply is omitted in the generated file." "单位阵——生成文件里已省略矩阵乘法。")
+          "degenerate" (cond $en "Degenerate primaries: the RGB → XYZ matrix cannot be derived. Check the x, y values." "原色组合退化，推不出 RGB → XYZ 矩阵，请检查 x、y 取值。")
+          "unknownTf" (cond $en "Unknown transfer function" "未知传递函数")
+          "black" (cond $en "Black (0, 0, 0)" "黑点（0, 0, 0）")
+          "grey18" (cond $en "18% grey" "18% 灰")
+          "white" (cond $en "White (1, 1, 1)" "白点（1, 1, 1）")
+          "lw" (cond $en "Reference white" "参考白亮度")
+          "lb" (cond $en "Black level" "黑位")
+          "gamma" (cond $en "Pure power γ" "纯幂函数 γ")
+          "ei" (cond $en "Exposure index (EI)" "曝光指数（EI）")
+          "customName" (cond $en "Custom space" "自定义空间")
+          "customNotice" (cond $en "Custom space: the matrix is derived from the primaries and white point with SMPTE RP 177." "自定义空间：矩阵按 SMPTE RP 177 由原色与白点推出。")
+          "cut" "cut" "a" "a" "b" "b" "c" "c" "d" "d" "e" "e" "f" "f"
+          "base" (cond $en "Log base" "对数底")
+        )
+      | jsonify | safeJS }}</script>
+    </div>
+  </div>
+  <script>document.documentElement.lang = "{{ $lang }}";</script>
+</div>
+{{ end }}

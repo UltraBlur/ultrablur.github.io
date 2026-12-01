@@ -259,6 +259,35 @@ const fitH = d * Math.tan(fov / 2);
 ok('正交与透视在 fit 距离处同尺寸',
   near(project(Geom.ortho(fitH, 1, 0.05, 20), [0, fitH, 0, 1])[1], project(pP, [0, fitH, -d, 1])[1], 1e-6));
 
+// 球坐标解析上方向：非零 yaw 下拖到正俯视/正仰视（±90°）矩阵必须连续，不跳回 yaw = 0
+{
+  const HALF_PI = Math.PI / 2;
+  const viewAt = (yaw, pitch) => {
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const eye = [4 * cp * Math.sin(yaw), 4 * sp, 4 * cp * Math.cos(yaw)];
+    return Geom.lookAt(eye, [0, 0, 0], Geom.orbitUp(yaw, pitch));
+  };
+  const maxDiff = (a, b) => {
+    let m = 0;
+    for (let i = 0; i < 16; i++) m = Math.max(m, Math.abs(a[i] - b[i]));
+    return m;
+  };
+  for (const yaw of [0, 0.72, -1.35, 2.4]) {
+    const topDiff = maxDiff(viewAt(yaw, HALF_PI - 1e-4), viewAt(yaw, HALF_PI));
+    const botDiff = maxDiff(viewAt(yaw, -HALF_PI + 1e-4), viewAt(yaw, -HALF_PI));
+    ok('正俯视连续无跳变（yaw=' + yaw + '）', topDiff < 5e-4, topDiff.toExponential(2));
+    ok('正仰视连续无跳变（yaw=' + yaw + '）', botDiff < 5e-4, botDiff.toExponential(2));
+  }
+  // yaw = 0, pitch = +90° 与 topView 期望一致（屏幕右=+X，屏幕上=-Z）
+  const vTop0 = viewAt(0, HALF_PI);
+  ok('topView (yaw=0, pitch=90°) 朝向不变',
+    near(vTop0[0], 1, 1e-6) && near(vTop0[9], -1, 1e-6),
+    'xx=' + vTop0[0] + ' yz=' + vTop0[9]);
+  // 正俯视时改 yaw 仍能绕视线旋转（不锁死）
+  const rotDiff = maxDiff(viewAt(0, HALF_PI), viewAt(0.72, HALF_PI));
+  ok('正俯视下不同 yaw 产生不同朝向（不强行锁回 yaw=0）', rotDiff > 0.5, rotDiff.toFixed(3));
+}
+
 /* ---------- 刻度：标签要能写出步长本身，三轴共用一个步长 ---------- */
 
 /* 旧实现按「step ≥ 0.5 取 0 位小数」分档，0.5 被 toFixed(0) 舍成 "1"，
@@ -407,6 +436,108 @@ const firstLab = Geom.pointForXyz(pointer, 'lab', pointer.rings[0][0], opts);
 ok('Pointer：LCh(15,10,0°) → Lab 显示 [10, 15, 0]',
   firstLab && near(firstLab[0], 10, 1e-9) && near(firstLab[1], 15, 1e-9) && near(firstLab[2], 0, 1e-9),
   firstLab && firstLab.join(', '));
+
+/* ---------- xyY 底部 1931 xy 马蹄形：Y = 0 平面上的二维投影 ---------- */
+
+const locus = JSON.parse(readFileSync(path.join(root, 'data/spectralLocus.json'), 'utf8'));
+const hs = Geom.buildXyHorseshoe(locus.points, srgb.matrix);
+const HS_M = 161;                       // 321 点按 2 nm 抽稀（保留 700 nm 终点）
+const HS_RINGS = 16;
+ok('xy 马蹄形：返回非空网格与轮廓线',
+  hs.pos.length > 0 && hs.col.length === hs.pos.length && hs.idx.length > 0 && hs.outline.length > 0,
+  `${hs.pos.length}/${hs.col.length}/${hs.idx.length}/${hs.outline.length}`);
+ok('xy 马蹄形：顶点数 = 1 + 环数 × 边界点数',
+  hs.pos.length / 3 === 1 + HS_RINGS * HS_M, hs.pos.length / 3);
+ok('xy 马蹄形：三角数 = 内圈 M + 外圈 (rings−1)·2M',
+  hs.idx.length / 3 === HS_M + (HS_RINGS - 1) * 2 * HS_M, hs.idx.length / 3);
+ok('xy 马蹄形：轮廓线首尾闭合（M 段 = 2M 个点）',
+  hs.outline.length === HS_M * 6, hs.outline.length);
+
+{
+  let allZeroY = true, allFinite = true, allColorInRange = true, idxOk = true;
+  for (let i = 0; i < hs.pos.length; i += 3) {
+    if (hs.pos[i + 1] !== 0) allZeroY = false;
+  }
+  for (let i = 0; i < hs.outline.length; i += 3) {
+    if (hs.outline[i + 1] !== 0) allZeroY = false;
+  }
+  for (let i = 0; i < hs.pos.length; i++) if (!isFinite(hs.pos[i])) allFinite = false;
+  for (let i = 0; i < hs.outline.length; i++) if (!isFinite(hs.outline[i])) allFinite = false;
+  for (let i = 0; i < hs.col.length; i++) {
+    if (!(hs.col[i] >= 0 && hs.col[i] <= 1)) allColorInRange = false;
+  }
+  const V = hs.pos.length / 3;
+  for (let i = 0; i < hs.idx.length; i++) if (hs.idx[i] >= V) idxOk = false;
+  ok('xy 马蹄形：所有顶点与轮廓点都在 Y = 0 平面上', allZeroY);
+  ok('xy 马蹄形：顶点全是有限值', allFinite);
+  ok('xy 马蹄形：顶点色都在 [0, 1]', allColorInRange);
+  ok('xy 马蹄形：索引都在顶点范围内', idxOk);
+}
+
+/* 中心是等能白 E；它经 sRGB（D65）渲染并不是 [1,1,1]，而是偏暖的白。
+   真正映射到白色的是 sRGB 自己的白点 D65 (0.3127, 0.3290)。 */
+ok('xy 马蹄形：中心顶点落在 (1/3, 0, 1/3)',
+  near(hs.pos[0], 1 / 3, 1e-6) && near(hs.pos[2], 1 / 3, 1e-6),
+  `${hs.pos[0]}, ${hs.pos[2]}`);
+ok('xy 马蹄形：等能白 E 在 sRGB 下是偏暖的白（R 最高，非三通道全 1）',
+  near(hs.col[0], 1, 1e-6) && hs.col[1] > 0.85 && hs.col[1] < 0.95 &&
+  hs.col[2] > 0.85 && hs.col[2] < 0.95 && hs.col[1] > hs.col[2],
+  `${hs.col[0]}, ${hs.col[1]}, ${hs.col[2]}`);
+
+/* D65 白点必须精确映射成 [1,1,1]——这条同时证明色度 → sRGB 没有镜像或错轴 */
+{
+  const c = Geom.previewForXy([0.3127, 0.3290], srgb.matrix);
+  ok('xy 马蹄形：sRGB 白点 D65 映射为白色',
+    near(c[0], 1, 1e-9) && near(c[1], 1, 1e-9) && near(c[2], 1, 1e-9),
+    c.join(', '));
+}
+
+/* 轮廓点必须逐点等于光谱轨迹的 (x, y)；第三位是色度 y，不是 z = 1 − x − y */
+{
+  const eps = 1e-6;
+  const off = (k) => (k < HS_M ? k * 6 : (HS_M - 1) * 6 + 3);
+  const sample = [0, 80, HS_M - 1];        // 380 / 540 / 700 nm 附近
+  let dev = 0;
+  sample.forEach((k) => {
+    const src = locus.points[k * 2];
+    const o = off(k);
+    dev = Math.max(dev, Math.abs(hs.outline[o] - src[0]), Math.abs(hs.outline[o + 2] - src[1]));
+  });
+  ok('xy 马蹄形：边界逐点等于光谱轨迹 (x, y)（不是镜像的 1 − x − y）', dev < eps, dev.toExponential(2));
+  ok('xy 马蹄形：紫红线把 700 nm 接回 380 nm',
+    near(hs.outline[hs.outline.length - 3], hs.outline[0], 1e-6) &&
+    near(hs.outline[hs.outline.length - 1], hs.outline[2], 1e-6));
+}
+
+/* 俯视方向与课本一致：绿在上（y 大）、蓝在左下、红在右下。
+   三角形绕向统一朝 +Y（法线朝上），打开背面剔除也不该消失。 */
+{
+  let maxZ = -Infinity, maxZx = 0, maxX = -Infinity;
+  for (let i = 0; i < hs.outline.length; i += 3) {
+    const x = hs.outline[i], z = hs.outline[i + 2];
+    if (z > maxZ) { maxZ = z; maxZx = x; }
+    if (x > maxX) { maxX = x; }
+  }
+  ok('xy 马蹄形：最高点是绿区（x < 0.3、y > 0.8）', maxZx < 0.3 && maxZ > 0.8, `${maxZx.toFixed(3)}, ${maxZ.toFixed(3)}`);
+  ok('xy 马蹄形：最右点是红区（x > 0.7）', maxX > 0.7, maxX.toFixed(3));
+
+  const p0 = [hs.pos[0], hs.pos[1], hs.pos[2]];
+  const p1 = [hs.pos[3], hs.pos[4], hs.pos[5]];
+  const p2 = [hs.pos[6], hs.pos[7], hs.pos[8]];
+  const u = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+  const v = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+  const ny = u[2] * v[0] - u[0] * v[2];    // (u × v).y
+  ok('xy 马蹄形：三角形法线朝 +Y', ny > 0, ny.toExponential(2));
+}
+
+/* 抽稀与环数可调；点太少时安全返回空网格 */
+{
+  const small = Geom.buildXyHorseshoe(locus.points, srgb.matrix, { step: 10, rings: 4 });
+  ok('xy 马蹄形：step / rings 生效', small.pos.length / 3 === 1 + 4 * 33 && small.idx.length / 3 === 33 + 3 * 66,
+    `${small.pos.length / 3} / ${small.idx.length / 3}`);
+  const empty = Geom.buildXyHorseshoe([[0.1, 0.1, 1], [0.2, 0.2, 1]], srgb.matrix);
+  ok('xy 马蹄形：不足 3 个边界点返回空网格', empty.pos.length === 0 && empty.idx.length === 0);
+}
 
 /* ---------- 汇总 ---------- */
 

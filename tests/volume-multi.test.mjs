@@ -179,8 +179,8 @@ ok('编解码：分隔符不会被 URLSearchParams 转义',
 const encW = Geom.encodeMulti({ primaries: [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06]], white: [0.3127, 0.329], weights: [0.2126, 0.7152, 0.0722] });
 const decW = Geom.decodeMulti(encW);
 ok('编解码：带权重往返', decW && decW.weights && decW.weights.length === 3 && near(decW.weights[1], 0.7152, 1e-4), encW);
-ok('编解码：坏串返回 null', Geom.decodeMulti('x') === null && Geom.decodeMulti('0.1,0.2_0.3,0.4') === null,
-  String(Geom.decodeMulti('x')));
+ok('编解码：坏串返回 null', Geom.decodeMulti('x') === null && Geom.decodeMulti('0.9,0.9') === null,
+  String(Geom.decodeMulti('0.9,0.9')));
 ok('编解码：负数权重可往返（白点不可达的情形）',
   (() => { const d = Geom.decodeMulti(Geom.encodeMulti({ primaries: [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06]], white: [0.3127, 0.329], weights: [-0.03, 1.01, 0.01] })); return d && near(d.weights[0], -0.03, 1e-4); })());
 
@@ -315,24 +315,28 @@ const coincManual = Geom.makeMultiSpace({
   white: D65,
   weights: [0.3, 0.3, 0.4]
 }, null, JMh);
-ok('三点重合（手填权重）：标记退化且 weightOk=false',
-  coincManual.degenerate === true && coincManual.hasVolume === false && coincManual.weightOk === false);
+ok('三点重合（手填权重）：合并成 1 个生成元 → 1D 合法',
+  coincManual.dim === 1 && coincManual.degenerate === false && coincManual.hasVolume === false &&
+  coincManual.weightOk === true && coincManual.gens.length === 1,
+  `dim=${coincManual.dim} gens=${coincManual.gens.length}`);
 
 const colin3Manual = Geom.makeMultiSpace({
   primaries: [[0.2, 0.3], [0.3, 0.3], [0.4, 0.3]],
   white: D65,
   weights: [0.3, 0.3, 0.4]
 }, null, JMh);
-ok('三点共线（手填权重）：无三维体积，标记退化',
-  colin3Manual.degenerate === true && colin3Manual.hasVolume === false && colin3Manual.weightOk === false);
+ok('三点共线（手填权重）：dim=2 的薄面，仍是合法图形',
+  colin3Manual.dim === 2 && colin3Manual.degenerate === false &&
+  colin3Manual.hasVolume === false && colin3Manual.weightOk === true);
 
 const threeOneZero = Geom.makeMultiSpace({
   primaries: SRGB_P,
   white: D65,
   weights: [0.5, 0.5, 0]
 }, null, JMh);
-ok('三基色单通道为零：仅余 2 个非零向量，标记退化',
-  threeOneZero.degenerate === true && threeOneZero.hasVolume === false && threeOneZero.weightOk === false);
+ok('三基色单通道为零：仅余 2 个非零向量 → dim=2 的薄面',
+  threeOneZero.dim === 2 && threeOneZero.degenerate === false &&
+  threeOneZero.hasVolume === false && threeOneZero.weightOk === true);
 
 /* 四基色单通道为零：无论 W=0 还是首通道 R=0，其余 3 通道仍构成合法封闭三维色体 */
 const rgbwW0 = Geom.makeMultiSpace({
@@ -385,6 +389,254 @@ ok('正常 RGBW 自动求解：weightOk=true、白点残差 ≈ 0 且网格封�
   normalRgbw.weightOk === true && normalRgbw.negativeWeights === false &&
   normalRgbw.degenerate === false && normalRgbw.whiteError < 1e-9 &&
   weldStats(normalRgbwMesh).boundary === 0);
+
+
+/* ---------- 13. 单基色（1D）与二基色（2D） ---------- */
+const GREEN = [0.1702, 0.7965];
+const oneEntry = { primaries: [GREEN], weights: [1], white: D65, whiteY: 1, refWhiteMode: 'custom' };
+const one = Geom.makeMultiSpace(oneEntry, SRGB_M, JMh);
+ok('1 基色：dim = 1', one.dim === 1, String(one.dim));
+ok('1 基色：手填权重被保留', one.explicitWeights === true && near(one.weights[0], 1, 1e-12));
+ok('1 基色：合成 XYZ = 基色向量', near(one.sumXYZ[0], one.gens[0][0], 1e-12) &&
+  near(one.sumXYZ[1], 1, 1e-12));
+
+for (const coord of ['lab', 'xyy', 'xyz', 'oklab', 'cam16', 'jmh']) {
+  const mesh = Geom.buildMultiSurface(one, coord, 4, opts);
+  let finite = true;
+  for (let i = 0; i < mesh.pos.length; i++) if (!isFinite(mesh.pos[i])) { finite = false; break; }
+  for (let i = 0; i < mesh.nor.length; i++) if (!isFinite(mesh.nor[i])) { finite = false; break; }
+  let idxOk = true;
+  for (let i = 0; i < mesh.idx.length; i++) if (mesh.idx[i] >= mesh.pos.length / 3) idxOk = false;
+  ok(`1 基色/${coord}：1D 细管非空且有限`, mesh.pos.length > 0 && mesh.idx.length > 0 && finite && idxOk,
+    `V=${mesh.pos.length / 3} T=${mesh.idx.length / 3}`);
+  ok(`1 基色/${coord}：没有缺失顶点`, mesh.missing === 0, String(mesh.missing));
+  ok(`1 基色/${coord}：三角数 = 段数 × 8 × 2 + 两端封口`, mesh.idx.length % 3 === 0 && mesh.idx.length / 3 === 32 * 8 * 2 + 16,
+    String(mesh.idx.length / 3));
+}
+
+/* xyY：整根管子都贴着基色色品；底端不能歪向 D65 */
+{
+  const mesh = Geom.buildMultiSurface(one, 'xyy', 4, opts);
+  let maxDev = 0, minY = Infinity, base = null;
+  for (let i = 0; i < mesh.pos.length; i += 3) {
+    const x = mesh.pos[i], Y = mesh.pos[i + 1], y = mesh.pos[i + 2];
+    maxDev = Math.max(maxDev, Math.hypot(x - GREEN[0], y - GREEN[1]));
+    if (Y < minY) { minY = Y; base = [x, y]; }
+  }
+  ok('1 基色/xyY：所有顶点色度都贴着基色（管子半径内）', maxDev < 0.02, maxDev.toFixed(4));
+  ok('1 基色/xyY：底端严格落在 Y = 0', near(minY, 0, 1e-6), String(minY));
+  ok('1 基色/xyY：底端不拐向 D65', base && Math.hypot(base[0] - 0.3127, base[1] - 0.329) > 0.3,
+    base && base.map((v) => v.toFixed(4)).join(', '));
+}
+
+const TWO = [[0.4599, 0.4106], [0.3127, 0.3290]];
+const two = Geom.makeMultiSpace({ primaries: TWO, weights: [0.5, 0.5], white: D65, whiteY: 1 }, SRGB_M, JMh);
+ok('2 基色：dim = 2', two.dim === 2, String(two.dim));
+for (const coord of ['lab', 'xyy', 'xyz', 'cam16', 'jmh']) {
+  const mesh = Geom.buildMultiSurface(two, coord, 4, opts);
+  const S = 12;                                   // 薄面最少 12×12 细分
+  let finite = true;
+  for (let i = 0; i < mesh.pos.length; i++) if (!isFinite(mesh.pos[i])) { finite = false; break; }
+  ok(`2 基色/${coord}：单面片三角数 = S×S×2`, mesh.idx.length / 3 === S * S * 2, String(mesh.idx.length / 3));
+  ok(`2 基色/${coord}：只有一张面（无正反面重复）`, mesh.faces === 1, String(mesh.faces));
+  ok(`2 基色/${coord}：没有缺失顶点且顶点有限`, mesh.missing === 0 && finite, `missing=${mesh.missing}`);
+}
+
+/* ---------- 14. 参考白解耦：custom Yw / sum ---------- */
+const oneY1 = Geom.makeMultiSpace({ primaries: [GREEN], weights: [1], white: D65, whiteY: 1 }, null, JMh);
+const oneY2 = Geom.makeMultiSpace({ primaries: [GREEN], weights: [1], white: D65, whiteY: 2 }, null, JMh);
+const top1 = Geom.pointForXyz(oneY1, 'lab', oneY1.sumXYZ, opts);
+const top2 = Geom.pointForXyz(oneY2, 'lab', oneY2.sumXYZ, opts);
+ok('参考白 Yw=1：单色绿在 Lab 下 a*/b* 显著非零',
+  top1 && Math.hypot(top1[0], top1[2]) > 10, top1 && top1.map((v) => v.toFixed(2)).join(', '));
+ok('参考白 Yw=2：同样基色亮度下 L* 明显降低、a*/b* 同比缩小',
+  top2 && top2[1] < top1[1] - 20 && Math.hypot(top2[0], top2[2]) < Math.hypot(top1[0], top1[2]),
+  `L ${top1 && top1[1].toFixed(2)} → ${top2 && top2[1].toFixed(2)}`);
+
+const over = Geom.makeMultiSpace({ primaries: [GREEN], weights: [2], white: D65, whiteY: 1 }, null, JMh);
+const overLab = Geom.pointForXyz(over, 'lab', over.sumXYZ, opts);
+ok('ΣY = 2、Yw = 1：全开点 L* > 100（超白）', overLab && overLab[1] > 100, overLab && overLab[1].toFixed(2));
+
+/* JMh 同样响应 whiteY 标尺：Yw = 2 时 J 明显降低；sum 模式下 ΣY = 2 与 ΣY = 1 全开点 J 一致 */
+const jmhY1 = Geom.pointForXyz(oneY1, 'jmh', oneY1.sumXYZ, opts);
+const jmhY2 = Geom.pointForXyz(oneY2, 'jmh', oneY2.sumXYZ, opts);
+ok('JMh 参考白 Yw=2：同样基色亮度下 J 明显降低',
+  jmhY1 && jmhY2 && jmhY2[1] < jmhY1[1] - 15,
+  `J ${jmhY1 && jmhY1[1].toFixed(2)} → ${jmhY2 && jmhY2[1].toFixed(2)}`);
+
+const sumJmh1 = Geom.makeMultiSpace({ primaries: [GREEN], weights: [1], white: D65, refWhiteMode: 'sum' }, null, JMh);
+const sumJmh2 = Geom.makeMultiSpace({ primaries: [GREEN], weights: [2], white: D65, refWhiteMode: 'sum' }, null, JMh);
+const jmhSum1 = Geom.pointForXyz(sumJmh1, 'jmh', sumJmh1.sumXYZ, opts);
+const jmhSum2 = Geom.pointForXyz(sumJmh2, 'jmh', sumJmh2.sumXYZ, opts);
+ok('JMh 参考白 sum：ΣY = 2 与 ΣY = 1 全开点 J 一致（≈ 100）',
+  jmhSum1 && jmhSum2 && near(jmhSum1[1], jmhSum2[1], 1e-9) && near(jmhSum2[1], 100, 1e-6),
+  `${jmhSum1 && jmhSum1[1].toFixed(6)} vs ${jmhSum2 && jmhSum2[1].toFixed(6)}`);
+
+const SUM_CASES = [
+  { name: '1 基色', primaries: [GREEN], weights: [1.3] },
+  { name: '2 基色', primaries: TWO, weights: [0.5, 0.7] },
+  { name: '4 基色', primaries: [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06], [0.68, 0.32]], weights: [0.1, 0.2, 0.3, 0.4] }
+];
+for (const c of SUM_CASES) {
+  const sp = Geom.makeMultiSpace({
+    primaries: c.primaries, weights: c.weights, white: D65, refWhiteMode: 'sum'
+  }, null, JMh);
+  const lab = Geom.pointForXyz(sp, 'lab', sp.sumXYZ, opts);
+  ok(`参考白 sum（${c.name}）：W = Σ 基色`, sp.refWhiteMode === 'sum' &&
+    near(sp.white[0], sp.sumXYZ[0], 1e-12) && near(sp.white[1], sp.sumXYZ[1], 1e-12) &&
+    near(sp.white[2], sp.sumXYZ[2], 1e-12), sp.white.map((v) => v.toFixed(6)).join(', '));
+  ok(`参考白 sum（${c.name}）：全开点 Lab = (0, 100, 0)`,
+    lab && near(lab[0], 0, 1e-9) && near(lab[1], 100, 1e-9) && near(lab[2], 0, 1e-9),
+    lab && lab.map((v) => v.toFixed(9)).join(', '));
+  ok(`参考白 sum（${c.name}）：白点残差 ≈ 0`, sp.whiteError < 1e-9, sp.whiteError.toExponential(2));
+}
+
+/* <3 个基色在自动模式下没有白点解：均分兜底，不崩 */
+const fallback1 = Geom.makeMultiSpace({ primaries: [GREEN], white: D65 }, null, null);
+const fallback2 = Geom.makeMultiSpace({ primaries: TWO, white: D65 }, null, null);
+ok('自动模式 <3 基色：权重均分兜底', fallback1.dim === 1 && near(fallback1.weights[0], 1, 1e-12) &&
+  fallback2.dim === 2 && near(fallback2.weights[0], 0.5, 1e-12) && near(fallback2.weights[1], 0.5, 1e-12));
+
+
+/* 网格线：1D 中心线 / 2D 曲面网格都非空 */
+{
+  const g1 = Geom.buildMultiGrid(one, 'lab', 4, opts);
+  const g2 = Geom.buildMultiGrid(two, 'lab', 4, opts);
+  ok('1D 网格线非空', g1.pos.length > 0 && g1.pos.length % 6 === 0, String(g1.pos.length));
+  ok('2D 网格线非空', g2.pos.length > 0 && g2.pos.length % 6 === 0, String(g2.pos.length));
+}
+
+/* 共面 3 基色（色品共线 → 3 个生成元张成 2D 平面）：走凸包路径 */
+{
+  const plane3 = Geom.makeMultiSpace({
+    primaries: [[0.2, 0.3], [0.3, 0.3], [0.4, 0.3]],
+    weights: [0.3, 0.3, 0.4],
+    white: D65
+  }, SRGB_M, JMh);
+  ok('共面 3 基色：dim = 2', plane3.dim === 2 && plane3.gens.length === 3,
+    `dim=${plane3.dim} gens=${plane3.gens.length}`);
+  const pm = Geom.buildMultiSurface(plane3, 'lab', 4, opts);
+  let finite = true;
+  for (let i = 0; i < pm.pos.length; i++) if (!isFinite(pm.pos[i])) { finite = false; break; }
+  ok('共面 3 基色：凸包面片非空、有限、无缺失',
+    pm.pos.length > 0 && pm.idx.length > 0 && finite && pm.missing === 0 && pm.faces >= 3,
+    `V=${pm.pos.length / 3} T=${pm.idx.length / 3} faces=${pm.faces} missing=${pm.missing}`);
+  const pg = Geom.buildMultiGrid(plane3, 'lab', 4, opts);
+  ok('共面 3 基色：网格线非空', pg.pos.length > 0, String(pg.pos.length));
+}
+
+/* ---------- 15. URL：1/2 基色、sum、Yw、旧链接 ---------- */
+{
+  const u1 = Geom.encodeMulti({ primaries: [GREEN], white: D65, weights: [1] });
+  const d1 = Geom.decodeMulti(u1);
+  ok('编解码：1 基色往返', d1 && d1.primaries.length === 1 && near(d1.weights[0], 1, 1e-4) &&
+    d1.refWhiteMode === 'custom' && near(d1.whiteY, 1, 1e-12), u1);
+
+  const us = Geom.encodeMulti({ primaries: [GREEN], white: D65, weights: [1], refWhiteMode: 'sum' });
+  const ds = Geom.decodeMulti(us);
+  ok('编解码：全开参考白写为 sum', us.indexOf('*sum*') >= 0 && ds && ds.refWhiteMode === 'sum', us);
+
+  const uy = Geom.encodeMulti({ primaries: TWO, white: D65, whiteY: 2, weights: [0.5, 0.5] });
+  const dy = Geom.decodeMulti(uy);
+  ok('编解码：Yw ≠ 1 写入白点段并还原', uy.indexOf('0.3127,0.3290,2.0000') >= 0 && dy &&
+    near(dy.whiteY, 2, 1e-4) && dy.refWhiteMode === 'custom' && dy.primaries.length === 2, uy);
+
+  const legacy = '0.6400,0.3300_0.3000,0.6000_0.1500,0.0600*0.3127,0.3290*0.2126,0.7152,0.0722';
+  const dl = Geom.decodeMulti(legacy);
+  ok('编解码：旧三段式链接按 Yw=1、custom 还原', dl && dl.primaries.length === 3 &&
+    near(dl.whiteY, 1, 1e-12) && dl.refWhiteMode === 'custom' &&
+    dl.weights.length === 3 && near(dl.weights[0], 0.2126, 1e-4), String(dl && dl.weights));
+}
+
+/* ---------- 16. coupledRange / solveCoupled / 名称推断 / *a URL 编解码 ---------- */
+{
+  // solveCoupled on 4 primaries matches solvePinned
+  const w4 = Geom.solveCoupled(SRGB_W, D65, [{ index: 3, value: 0.4 }], null);
+  const wp4 = Geom.solvePinned(SRGB_W, D65, 3, 0.4);
+  ok('solveCoupled 4 基色：与 solvePinned 结果一致',
+    w4 && wp4 && w4.every((v, i) => near(v, wp4[i], 1e-9)),
+    stringifyWeights(w4));
+
+  // coupledRange with empty lockedList matches pinnedRange
+  const crEmpty = Geom.coupledRange(FIVE, D65, 3, []);
+  ok('coupledRange 空锁列表：与 pinnedRange 一致',
+    crEmpty && r5 && near(crEmpty.lo, r5.lo, 1e-9) && near(crEmpty.hi, r5.hi, 1e-9),
+    JSON.stringify(crEmpty));
+
+  // 5 primaries: minimum perturbation without snapping back
+  const start5 = Geom.solveCoupled(FIVE, D65, [{ index: 3, value: 0.25 }, { index: 4, value: 0.15 }], null);
+  ok('5 基色起点有效且全非负', !!start5 && start5.every((v) => v >= 0));
+  if (start5) {
+    const nextVal = start5[3] + 0.01;
+    const coupled5 = Geom.solveCoupled(FIVE, D65, [{ index: 3, value: nextVal }], start5);
+    const fresh5 = Geom.solveCoupled(FIVE, D65, [{ index: 3, value: nextVal }], null);
+    const dist = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+    ok('5 基色最小扰动：不弹回默认解且合出白点',
+      coupled5 && fresh5 &&
+      Geom.weightResidual(Geom.multiUnit(FIVE), coupled5, Geom.whiteXYZ(D65)) < 1e-9 &&
+      near(coupled5[3], nextVal, 1e-12) &&
+      dist(coupled5, start5) < 0.03 &&
+      dist(coupled5, start5) < dist(fresh5, start5),
+      `dCoupled=${coupled5 && dist(coupled5, start5).toFixed(5)} dFresh=${fresh5 && dist(fresh5, start5).toFixed(5)}`);
+  }
+
+  // 5 primaries: fallback to non-negative when perturbation hits negative
+  const nearZero = Geom.solveCoupled(FIVE, D65, [{ index: 3, value: 0.001 }, { index: 4, value: 0.01 }], null);
+  if (nearZero) {
+    const pushBoundary = Geom.solveCoupled(FIVE, D65, [{ index: 3, value: 0.9 }], nearZero);
+    ok('5 基色越过零边界：退回非负求解，无负分量',
+      pushBoundary && pushBoundary.every((v) => v >= 0) &&
+      Geom.weightResidual(Geom.multiUnit(FIVE), pushBoundary, Geom.whiteXYZ(D65)) < 1e-6,
+      stringifyWeights(pushBoundary));
+  }
+
+  // coupledRange with a locked channel on 5 primaries
+  const lockedVal = 0.2;
+  const crLocked = Geom.coupledRange(FIVE, D65, 0, [{ index: 3, value: lockedVal }]);
+  ok('5 基色带锁通道：coupledRange 返回非空可行区间',
+    crLocked && crLocked.hi > crLocked.lo,
+    JSON.stringify(crLocked));
+  if (crLocked) {
+    const mid = (crLocked.lo + crLocked.hi) / 2;
+    const solLocked = Geom.solveCoupled(FIVE, D65, [{ index: 3, value: lockedVal }, { index: 0, value: mid }], null);
+    ok('5 基色带锁通道：区间中点可解且锁定通道保持不变',
+      solLocked && near(solLocked[3], lockedVal, 1e-12) && near(solLocked[0], mid, 1e-12) &&
+      Geom.weightResidual(Geom.multiUnit(FIVE), solLocked, Geom.whiteXYZ(D65)) < 1e-6,
+      stringifyWeights(solLocked));
+    const solOut = Geom.solveCoupled(FIVE, D65, [{ index: 3, value: lockedVal }, { index: 0, value: crLocked.hi + 0.05 }], null);
+    ok('5 基色带锁通道：超出区间上界返回 null', solOut === null);
+  }
+
+  // parsePrimaries names
+  const pn = Geom.parsePrimaries('R 0.708 0.292\n0.170 0.797\n532nm 0.131 0.046');
+  ok('parsePrimaries 保留行首名称，无名称为空串',
+    pn.primaries.length === 3 && pn.names.length === 3 &&
+    pn.names[0] === 'R' && pn.names[1] === '' && pn.names[2] === '532nm',
+    JSON.stringify(pn.names));
+
+  // inferPrimaryName
+  ok('inferPrimaryName：近 D65 为 W，六色相区分类正确',
+    Geom.inferPrimaryName([0.3127, 0.3290], []) === 'W' &&
+    Geom.inferPrimaryName([0.64, 0.33], []) === 'R' &&
+    Geom.inferPrimaryName([0.42, 0.52], []) === 'Y' &&
+    Geom.inferPrimaryName([0.30, 0.60], []) === 'G' &&
+    Geom.inferPrimaryName([0.068, 0.351], []) === 'C' &&
+    Geom.inferPrimaryName([0.15, 0.06], []) === 'B' &&
+    Geom.inferPrimaryName([0.321, 0.154], []) === 'M');
+  ok('inferPrimaryName：重名自动追加序号',
+    Geom.inferPrimaryName([0.64, 0.33], ['R']) === 'R2' &&
+    Geom.inferPrimaryName([0.64, 0.33], ['R', 'R2']) === 'R3');
+
+  // *a URL encode/decode + *p legacy compatibility
+  const ws5 = Geom.solveCoupled(FIVE, D65, [{ index: 3, value: 0.2 }], null);
+  const encA = Geom.encodeMulti({ primaries: FIVE, white: D65, weights: null, autoWeights: ws5 });
+  const decA = Geom.decodeMulti(encA);
+  ok('编解码：*a 前缀往返保留 autoWeights 且 weights 为 null',
+    encA.includes('*a') && decA && decA.weights === null && decA.pin === null &&
+    decA.autoWeights && decA.autoWeights.length === 5 &&
+    decA.autoWeights.every((v, i) => near(v, ws5[i], 1e-4)),
+    encA);
+}
 
 /* ---------- 汇总 ---------- */
 console.log(`${pass} passed, ${fails.length} failed`);
