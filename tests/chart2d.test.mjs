@@ -12,6 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 
 const Chart2D = require(path.join(root, 'assets/js/chart2d.js'));
+const CM = require(path.join(root, 'assets/js/colour-models.js'));
 
 /* colour-locus.js 是浏览器脚本（window.CIE1931_LOCUS = ...），用 vm 取数组 */
 const locusSandbox = { window: {} };
@@ -191,8 +192,9 @@ globalThis.document = {
       name,
       attrs: {},
       textContent: '',
+      children: [],
       setAttribute(k, v) { this.attrs[k] = String(v); },
-      appendChild() {}
+      appendChild(node) { this.children.push(node); }
     };
   }
 };
@@ -217,6 +219,9 @@ function gridOf(dom) {
 }
 
 const gStd = gridOf(domSRGBP3);
+ok('addGrid 默认轴名仍为 x / y（旧行为不变）',
+  gStd.texts.some((t) => t.textContent === 'x') && gStd.texts.some((t) => t.textContent === 'y'),
+  gStd.texts.map((t) => t.textContent).join(' '));
 ok('标准视口刻度无 -0', !gStd.labels.some((t) => /^-0(\.0+)?$/.test(t)), gStd.labels.join(' '));
 ok('标准视口刻度无 NaN', !gStd.labels.some((t) => /NaN/.test(t)), gStd.labels.join(' '));
 ok('标准视口每维刻度数 ≤ 13', gStd.x.length <= 13 && gStd.y.length <= 13,
@@ -280,6 +285,188 @@ ok('非有限点被忽略（与空点集视口一致）',
   JSON.stringify(domNaN) + ' vs ' + JSON.stringify(domEmpty));
 ok('空点集视口仍由光谱轨迹决定',
   JSON.stringify(domEmpty) === JSON.stringify(domSRGBP3));
+
+/* ---------- 7. CIE 1976 u′v′：轴名、自定义轨迹、全量内置色域 ---------- */
+
+const uvOf = (p) => CM.xyToUv(p[0], p[1]);
+const LOCUS_UV = LOCUS.map(uvOf);
+const UV_OPTS = { locus: LOCUS_UV };
+
+const domUV = Chart2D.computeDomain([], W, H, M, UV_OPTS);
+ok('u′v′ 默认视口由投影后的光谱轨迹决定（有限、1:1）',
+  [domUV.x0, domUV.x1, domUV.y0, domUV.y1].every(isFinite) &&
+  Math.abs((domUV.x1 - domUV.x0) / PLOT_W - (domUV.y1 - domUV.y0) / PLOT_H) < 1e-9,
+  JSON.stringify(domUV));
+ok('u′v′ 光谱轨迹包围盒与参考值一致（u′ 0.0014–0.6234，v′ 0.0159–0.5868）',
+  Math.abs(Math.min(...LOCUS_UV.map((p) => p[0])) - 0.0014) < 1e-4 &&
+  Math.abs(Math.max(...LOCUS_UV.map((p) => p[0])) - 0.6234) < 1e-4 &&
+  Math.abs(Math.min(...LOCUS_UV.map((p) => p[1])) - 0.0159) < 1e-4 &&
+  Math.abs(Math.max(...LOCUS_UV.map((p) => p[1])) - 0.5868) < 1e-4,
+  JSON.stringify(LOCUS_UV.reduce((a, p) => [Math.min(a[0], p[0]), Math.max(a[1], p[0]), Math.min(a[2], p[1]), Math.max(a[3], p[1])], [1, 0, 1, 0])));
+ok('u′v′ 默认视口与参考值一致（x0 -0.084, x1 0.709, y0 -0.044, y1 0.647）',
+  Math.abs(domUV.x0 + 0.0840) < 5e-4 && Math.abs(domUV.x1 - 0.7088) < 5e-4 &&
+  Math.abs(domUV.y0 + 0.0441) < 5e-4 && Math.abs(domUV.y1 - 0.6468) < 5e-4,
+  JSON.stringify(domUV));
+
+/* 自定义轴名：u′ / v′，旧签名（数字 step）保持不变 */
+const gUv = (() => {
+  const svg = fakeSvg();
+  Chart2D.addGrid(svg, Chart2D.makeScales(W, H, M, domUV), W, H, M, domUV,
+    { xLabel: 'u′', yLabel: 'v′' });
+  const texts = svg.children.filter((n) => n.name === 'text');
+  return { texts, axis: texts.map((t) => t.textContent) };
+})();
+ok('addGrid 选项对象可改轴名（u′ / v′）',
+  gUv.axis.includes('u′') && gUv.axis.includes('v′'), gUv.axis.join(' '));
+ok('addGrid 选项对象未传 step 时按 niceStep 生成 0.1 刻度',
+  gUv.texts.some((t) => t.textContent === '0.1') && gUv.texts.some((t) => t.textContent === '0.4'),
+  gUv.texts.map((t) => t.textContent).join(' '));
+
+const gObjStep = (() => {
+  const svg = fakeSvg();
+  Chart2D.addGrid(svg, Chart2D.makeScales(W, H, M, domUV), W, H, M, domUV, 0.25);
+  return svg.children.filter((n) => n.name === 'text').map((t) => t.textContent);
+})();
+ok('addGrid 域对象 + 数字 step 的旧签名仍按 0.25 出刻度',
+  gObjStep.includes('0.25') && gObjStep.includes('0.5') && !gObjStep.includes('0.1'),
+  gObjStep.join(' '));
+
+/* addLocus 可以接收已投影的自定义轨迹 */
+const locusSvg = fakeSvg();
+const sUvLocus = Chart2D.makeScales(W, H, M, domUV);
+Chart2D.addLocus(locusSvg, sUvLocus, LOCUS_UV);
+const locusPoly = locusSvg.children.filter((n) => n.name === 'polygon')[0];
+ok('addLocus 使用传入的自定义轨迹',
+  !!locusPoly && locusPoly.attrs.points.split(' ').length === LOCUS_UV.length,
+  locusPoly ? locusPoly.attrs.points.split(' ').length + ' vs ' + LOCUS_UV.length : 'no polygon');
+ok('addLocus 自定义轨迹的点位与比例尺一致',
+  !!locusPoly && locusPoly.attrs.points.split(' ')[0] ===
+    sUvLocus.sx(LOCUS_UV[0][0]) + ',' + sUvLocus.sy(LOCUS_UV[0][1]),
+  locusPoly ? locusPoly.attrs.points.split(' ')[0] : '');
+
+/* 全量 49 个内置色域在 u′v′ 下：分母 > 1、投影有限、无越界、1:1 */
+const uvDen = (p) => -2 * p[0] + 12 * p[1] + 3;
+const badDen = entries.filter((e) => e.primaries.concat([WHITES[e.whiteName] || []])
+  .some((p) => !(uvDen(p) > 1)));
+ok('49 个内置色域的原色与白点全部在 u′v′ 的 D > 0 半平面内',
+  badDen.length === 0, badDen.map((e) => e.slug).join(', '));
+
+const uvBad = [];
+entries.forEach((entry) => {
+  const white = WHITES[entry.whiteName];
+  if (!white) return;
+  const aPrime = entry.primaries.concat([white]).map(uvOf);
+  const sPrime = SRGB.primaries.concat([SRGB.white]).map(uvOf);
+  const dom = Chart2D.computeDomain(sPrime.concat(aPrime), W, H, M, UV_OPTS);
+  const unitX = (dom.x1 - dom.x0) / PLOT_W;
+  const unitY = (dom.y1 - dom.y0) / PLOT_H;
+  const points = aPrime.concat(sPrime, LOCUS_UV);
+  const finite = points.every((p) => isFinite(p[0]) && isFinite(p[1]));
+  if (!finite || Math.abs(unitX - unitY) / Math.max(unitX, unitY) > 1e-9 ||
+    outsidePlot(dom, points).length) uvBad.push(entry.slug);
+});
+ok('49 个内置色域逐一与 sRGB 在 u′v′ 下配对均无越界且 1:1', uvBad.length === 0, uvBad.join(', '));
+
+/* ---------- 8. 色度 → sRGB 示意着色 ---------- */
+
+function near3(got, want, tol) {
+  return !!got && got.length === 3 &&
+    got.every((v, i) => Math.abs(v - want[i]) <= (tol === undefined ? 1 : tol));
+}
+const srgbOf = (c1, c2, mode) => Chart2D.chromaticityToSrgb(c1, c2, mode, CM);
+const D65_UV = CM.xyToUv(0.3127, 0.3290);
+
+ok('D65 白点 xy → 纯白 [255, 255, 255]',
+  near3(srgbOf(0.3127, 0.3290, 'xy'), [255, 255, 255]),
+  JSON.stringify(srgbOf(0.3127, 0.3290, 'xy')));
+ok('D65 白点 u′v′ → 纯白 [255, 255, 255]',
+  near3(srgbOf(D65_UV[0], D65_UV[1], 'uv'), [255, 255, 255]),
+  JSON.stringify(srgbOf(D65_UV[0], D65_UV[1], 'uv')));
+
+const PRIMARIES = {
+  R: [[0.6400, 0.3300], [255, 0, 0]],
+  G: [[0.3000, 0.6000], [0, 255, 0]],
+  B: [[0.1500, 0.0600], [0, 0, 255]]
+};
+Object.keys(PRIMARIES).forEach((name) => {
+  const [xy, want] = PRIMARIES[name];
+  const uv = CM.xyToUv(xy[0], xy[1]);
+  ok('sRGB ' + name + ' 原色 xy → ' + want.join(','),
+    near3(srgbOf(xy[0], xy[1], 'xy'), want), JSON.stringify(srgbOf(xy[0], xy[1], 'xy')));
+  ok('sRGB ' + name + ' 原色 u′v′ → ' + want.join(','),
+    near3(srgbOf(uv[0], uv[1], 'uv'), want), JSON.stringify(srgbOf(uv[0], uv[1], 'uv')));
+});
+
+/* 同一物理色度在两种坐标下必须给出同一个 8-bit 颜色（量化误差 ≤ 1） */
+const SAMPLES = [[0.2, 0.2], [0.25, 0.35], [0.32, 0.45], [0.4, 0.5],
+  [0.12, 0.09], [0.28, 0.12], [0.5, 0.42], [0.18, 0.55]];
+const mismatch = [];
+SAMPLES.forEach(([x, y]) => {
+  const uv = CM.xyToUv(x, y);
+  const a = srgbOf(x, y, 'xy');
+  const b = srgbOf(uv[0], uv[1], 'uv');
+  if (!near3(a, b, 1)) mismatch.push([x, y, a, b]);
+});
+ok('xy 与 u′v′ 对同一色度给出相同 RGB（逐通道 ≤ 1）',
+  mismatch.length === 0, JSON.stringify(mismatch.slice(0, 2)));
+
+ok('非法/奇异色度返回 null：y = 0、y < 0、NaN、v′ = 0、v′ < 0',
+  srgbOf(0.3, 0, 'xy') === null &&
+  srgbOf(0.3, -0.1, 'xy') === null &&
+  srgbOf(NaN, 0.3, 'xy') === null &&
+  srgbOf(0.2, 0, 'uv') === null &&
+  srgbOf(0.2, -0.1, 'uv') === null);
+
+/* 包围盒：离屏色块的世界坐标范围 */
+const bounds = Chart2D.locusBounds(LOCUS);
+const locMinX = Math.min(...LOCUS.map((p) => p[0]));
+const locMaxY = Math.max(...LOCUS.map((p) => p[1]));
+ok('locusBounds 与轨迹极值一致',
+  !!bounds && Math.abs(bounds.minX - locMinX) < 1e-12 && Math.abs(bounds.maxY - locMaxY) < 1e-12,
+  JSON.stringify(bounds));
+ok('locusBounds 对空集/退化点集返回 null',
+  Chart2D.locusBounds([]) === null && Chart2D.locusBounds([[1, 2]]) === null &&
+  Chart2D.locusBounds(null) === null);
+
+/* 着色模式的 SVG 结构：defs → clipPath#id → image(clip-path) → 外轮廓 */
+const fillSvg = fakeSvg();
+Chart2D.addLocus(fillSvg, Chart2D.makeScales(W, H, M, domSRGBP3), LOCUS, {
+  href: 'data:image/png;base64,AAA', bounds, clipId: 'cmp-locus-clip', opacity: 0.45
+});
+const fillNames = fillSvg.children.map((n) => n.name);
+ok('着色模式生成 defs / image / 外轮廓三个顶层节点',
+  fillNames.length === 3 && fillNames[0] === 'defs' && fillNames[1] === 'image' && fillNames[2] === 'polygon',
+  fillNames.join(' → '));
+const defsNode = fillSvg.children[0];
+const clipNode = defsNode.children && defsNode.children[0];
+ok('defs 内是带 id 的 clipPath，内含轨迹多边形',
+  !!clipNode && clipNode.name === 'clipPath' && clipNode.attrs.id === 'cmp-locus-clip' &&
+  clipNode.children.length === 1 && clipNode.children[0].name === 'polygon' &&
+  clipNode.children[0].attrs.points.split(' ').length === LOCUS.length,
+  clipNode ? clipNode.name + ' ' + clipNode.attrs.id : 'missing');
+const imageNode = fillSvg.children[1];
+ok('image 按包围盒定位、沿用裁剪路径与透明度',
+  imageNode.attrs.href === 'data:image/png;base64,AAA' &&
+  imageNode.attrs['clip-path'] === 'url(#cmp-locus-clip)' &&
+  imageNode.attrs['preserveAspectRatio'] === 'none' &&
+  Number(imageNode.attrs.width) > 0 && Number(imageNode.attrs.height) > 0 &&
+  imageNode.attrs.opacity === '0.45',
+  JSON.stringify(imageNode.attrs).slice(0, 160));
+ok('外轮廓多边形不填充、用浅灰描边',
+  fillSvg.children[2].attrs.fill === 'none' && fillSvg.children[2].attrs.stroke === '#c8c8c8');
+
+/* 旧签名保持灰底多边形（2 参时回落 root.CIE1931_LOCUS，这里临时挂到 globalThis） */
+const prevLocus = globalThis.CIE1931_LOCUS;
+globalThis.CIE1931_LOCUS = LOCUS;
+const plainA = fakeSvg();
+Chart2D.addLocus(plainA, Chart2D.makeScales(W, H, M, domSRGBP3));
+globalThis.CIE1931_LOCUS = prevLocus;
+const plainB = fakeSvg();
+Chart2D.addLocus(plainB, Chart2D.makeScales(W, H, M, domSRGBP3), LOCUS);
+ok('addLocus 旧签名（2 参 / 3 参）仍是灰底多边形',
+  plainA.children.length === 1 && plainA.children[0].name === 'polygon' &&
+  plainA.children[0].attrs.fill === '#f2f2f2' &&
+  plainB.children.length === 1 && plainB.children[0].attrs.fill === '#f2f2f2');
 
 if (!fails.length) {
   console.log(`Chart2D 自适应视口：${pass} 项断言全部通过`);

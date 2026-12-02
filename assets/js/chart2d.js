@@ -90,11 +90,19 @@
     return v.toFixed(1);
   }
 
+  /* domOrX0 为域对象时，maybeX1 可以是 step（旧签名），也可以是
+     { step, xLabel, yLabel }（新签名）；x/y 轴名默认 'x' / 'y'。 */
   function addGrid(svg, s, W, H, M, domOrX0, maybeX1, maybeStep) {
-    var dom, step;
+    var dom, step, xLabel = 'x', yLabel = 'y';
     if (domOrX0 && typeof domOrX0 === 'object') {
       dom = normalizeDom(domOrX0);
-      step = maybeX1;
+      if (maybeX1 && typeof maybeX1 === 'object') {
+        step = maybeX1.step;
+        if (maybeX1.xLabel != null) xLabel = String(maybeX1.xLabel);
+        if (maybeX1.yLabel != null) yLabel = String(maybeX1.yLabel);
+      } else {
+        step = maybeX1;
+      }
     } else {
       dom = normalizeDom(domOrX0, maybeX1);
       step = maybeStep;
@@ -127,19 +135,90 @@
     svg.appendChild(el('line', { x1: s.sx(x0), y1: s.sy(y0), x2: s.sx(x1), y2: s.sy(y0), stroke: '#bbb' }));
     svg.appendChild(el('line', { x1: s.sx(x0), y1: s.sy(y0), x2: s.sx(x0), y2: s.sy(y1), stroke: '#bbb' }));
     var lx = el('text', { x: s.sx((x0 + x1) / 2), y: H - 12, 'font-size': 11, fill: '#666', 'text-anchor': 'middle' });
-    lx.textContent = 'x';
+    lx.textContent = xLabel;
     svg.appendChild(lx);
     var ly = el('text', { x: 14, y: s.sy((y0 + y1) / 2), 'font-size': 11, fill: '#666', 'text-anchor': 'middle',
       transform: 'rotate(-90 14 ' + s.sy((y0 + y1) / 2) + ')' });
-    ly.textContent = 'y';
+    ly.textContent = yLabel;
     svg.appendChild(ly);
   }
 
-  function addLocus(svg, s) {
-    var locus = root.CIE1931_LOCUS;
+  /* ---------- 色度 → sRGB 示意色 ----------
+
+     口径：xyy / uvy（Y = 1）→ XYZ → 线性 sRGB → 负值截断 → 最大通道归一化
+     → sRGB OETF → 8-bit。归一化抹掉了亮度，超 sRGB 的色度只保留色相方位，
+     所以这是「示意预览」，不是可复现的颜色读数（与 colour-science 的画法一致）。 */
+  function srgbEncode(v) {
+    if (!(v > 0)) return 0;
+    return v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+  }
+
+  /* c1/c2 是 xy 或 u′v′；mode 为 'xy'（默认）或 'uv'；models 缺省取 root.ColourModels。
+     返回 [r, g, b]（0–255 整数），色度未定义或非有限时返回 null。 */
+  function chromaticityToSrgb(c1, c2, mode, models) {
+    var M = models || root.ColourModels;
+    if (!M || !M.xyyToXyz || !M.uvyToXyz || !M.xyzToLinearSrgb) return null;
+    if (!isFinite(c1) || !isFinite(c2)) return null;
+    if (!(c2 > 1e-6)) return null;   /* y 或 v′ 非正时色度无定义 */
+    var xyz = mode === 'uv' ? M.uvyToXyz([c1, 1, c2]) : M.xyyToXyz([c1, c2, 1]);
+    if (!xyz || !isFinite(xyz[0]) || !isFinite(xyz[1]) || !isFinite(xyz[2])) return null;
+    var lin = M.xyzToLinearSrgb(xyz);
+    var r = lin[0] > 0 ? lin[0] : 0;
+    var g = lin[1] > 0 ? lin[1] : 0;
+    var b = lin[2] > 0 ? lin[2] : 0;
+    var m = Math.max(r, Math.max(g, b));
+    if (!(m > 0)) return null;
+    var enc = M.encodeSrgb || srgbEncode;
+    return [
+      Math.round(255 * enc(r / m)),
+      Math.round(255 * enc(g / m)),
+      Math.round(255 * enc(b / m))
+    ];
+  }
+
+  /* 光谱轨迹包围盒：给离屏色块定一个世界坐标范围，返回 null 表示退化 */
+  function locusBounds(locus) {
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    (locus || []).forEach(function (p) {
+      if (!p || !isFinite(p[0]) || !isFinite(p[1])) return;
+      if (p[0] < minX) minX = p[0];
+      if (p[0] > maxX) maxX = p[0];
+      if (p[1] < minY) minY = p[1];
+      if (p[1] > maxY) maxY = p[1];
+    });
+    if (!isFinite(minX) || !(maxX > minX) || !(maxY > minY)) return null;
+    return { minX: minX, maxX: maxX, minY: minY, maxY: maxY };
+  }
+
+  /* customLocus：调用方已投影好的轨迹（如 CIE 1976 u′v′）；缺省读 window.CIE1931_LOCUS。
+     fillOpts { href, bounds, clipId, opacity } 用于把离屏色块按轨迹裁切后铺在马蹄形内；
+     不传时保持灰底多边形。 */
+  function addLocus(svg, s, customLocus, fillOpts) {
+    var locus = customLocus && customLocus.length >= 3 ? customLocus : root.CIE1931_LOCUS;
     if (!locus || locus.length < 3) return;
     var pts = locus.map(function (p) { return s.sx(p[0]) + ',' + s.sy(p[1]); }).join(' ');
-    svg.appendChild(el('polygon', { points: pts, fill: '#f2f2f2', stroke: '#d8d8d8', 'stroke-width': 1 }));
+    var b = fillOpts && fillOpts.href ? fillOpts.bounds : null;
+    var w = b ? s.sx(b.maxX) - s.sx(b.minX) : 0;
+    var h = b ? s.sy(b.minY) - s.sy(b.maxY) : 0;
+    if (!(w > 0) || !(h > 0)) {
+      svg.appendChild(el('polygon', { points: pts, fill: '#f2f2f2', stroke: '#d8d8d8', 'stroke-width': 1 }));
+      return;
+    }
+    var clipId = fillOpts.clipId || 'chart2d-locus-clip';
+    var defs = el('defs', {});
+    var clip = el('clipPath', { id: clipId });
+    clip.appendChild(el('polygon', { points: pts }));
+    defs.appendChild(clip);
+    svg.appendChild(defs);
+    svg.appendChild(el('image', {
+      href: fillOpts.href,
+      x: s.sx(b.minX), y: s.sy(b.maxY),
+      width: w, height: h,
+      preserveAspectRatio: 'none',
+      'clip-path': 'url(#' + clipId + ')',
+      opacity: fillOpts.opacity == null ? 1 : fillOpts.opacity
+    }));
+    svg.appendChild(el('polygon', { points: pts, fill: 'none', stroke: '#c8c8c8', 'stroke-width': 1 }));
   }
 
   function addPolygon(svg, s, points, color, width, opts) {
@@ -168,6 +247,8 @@
     makeScales: makeScales,
     computeDomain: computeDomain,
     niceStep: niceStep,
+    chromaticityToSrgb: chromaticityToSrgb,
+    locusBounds: locusBounds,
     addGrid: addGrid,
     addLocus: addLocus,
     addTriangle: addTriangle,

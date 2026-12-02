@@ -700,6 +700,12 @@
     return den === 0 ? [0, 0] : [4 * x / den, 9 * y / den];
   }
 
+  /* XYZ → 线性 sRGB（BT.709 / IEC 61966-2-1 原色与 D65 白点）。
+     与 BT709_RGB_XYZ 互为逆矩阵，供色度图示意着色等「只要相对值」的场景使用。 */
+  function xyzToLinearSrgb(xyz) {
+    return mulv(BT709_XYZ_RGB, xyz);
+  }
+
   function lmsMatrix(key) {
     if (key === 'hpe') return HPE;
     if (key === 'cat02') return CAT02;
@@ -877,6 +883,7 @@
   root.ColourModels = {
     xyzToXyy: xyzToXyy,
     xyyToXyz: xyyToXyz,
+    xyzToLinearSrgb: xyzToLinearSrgb,
     xyToUv: xyToUv,
     xyzToLms: xyzToLms,
     lmsToXyz: lmsToXyz,

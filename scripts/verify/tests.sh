@@ -28,12 +28,13 @@ run() {
 run colour-codec      data/curves.json assets/js/lib/colour-codec.js
 run tool-state        assets/js/lib/tool-state.js
 run custom-gamut      assets/js/lib/custom-gamut.js assets/js/lib/geom2d.js assets/js/colour-volume-geom.js
-run chart2d           assets/js/chart2d.js assets/js/colour-locus.js data/colourspaces.yaml
+run chart2d           assets/js/chart2d.js assets/js/colour-locus.js assets/js/colour-models.js data/colourspaces.yaml
 run cat               assets/js/lib/cat.js
 run transfer-analytic data/curves.json assets/js/lib/colour-codec.js assets/js/lib/transfer-analytic.js
 run cmf-math        data/cmf.json data/displaySpds.json assets/js/lib/cmf-math.js
 run transform-codegen assets/js/lib/transform-codegen.js assets/js/lib/transfer-analytic.js assets/js/lib/cat.js
 run pointer-gamut     data/pointerGamut.json assets/js/lib/geom2d.js
+run compare-uv        data/pointerGamut.json assets/js/colour-models.js assets/js/lib/geom2d.js
 run colour-appearance assets/js/colour-models.js
 run models-munsell data/munsellRenotation.json assets/js/lib/munsell.js
 run models-expansion assets/js/colour-models.js

@@ -11,6 +11,8 @@
 <script defer src="{{ $state.RelPermalink }}" integrity="{{ $state.Data.Integrity }}"></script>
 {{ $custom := resources.Get "js/lib/custom-gamut.js" | minify | fingerprint }}
 <script defer src="{{ $custom.RelPermalink }}" integrity="{{ $custom.Data.Integrity }}"></script>
+{{ $cm := resources.Get "js/colour-models.js" | minify | fingerprint }}
+<script defer src="{{ $cm.RelPermalink }}" integrity="{{ $cm.Data.Integrity }}"></script>
 <style>
   .c-cmp-dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .45rem; vertical-align: middle; }
   .c-cmp-sub { display: block; font-size: .72rem; color: #999; }
@@ -34,6 +36,7 @@
   .c-cmp-custom-status { min-height: 1.1rem; margin-top: .4rem; font-size: .72rem; color: #666; }
   .c-cmp-custom-status.is-error { color: #b03a4a; }
   .c-cmp-custom-status.is-warn { color: #a06a00; }
+  #cmp-swap:disabled { background: var(--surface-subtle); color: var(--faint); border-color: var(--border-subtle); cursor: not-allowed; }
 </style>
 {{ $js := resources.Get "js/tool-compare.js" | minify | fingerprint }}
 <script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
@@ -68,6 +71,10 @@
         | jsonify | safeJS }}</script>
       <div class="c-cmp" data-compare>
         <div class="c-vol-controls c-ctl">
+          <div class="c-seg" role="group" aria-label="{{ cond $en "Chromaticity diagram" "色度图" }}" data-cmp-diag>
+            <button type="button" data-diag="xy" class="is-on" aria-pressed="true">CIE 1931 xy</button>
+            <button type="button" data-diag="uv" aria-pressed="false">CIE 1976 u′v′</button>
+          </div>
           <label>{{ cond $en "Space A" "空间 A" }}
             <select id="cmp-a"></select>
           </label>
@@ -75,6 +82,7 @@
             <select id="cmp-b"></select>
           </label>
           <label><input type="checkbox" id="cmp-pointer" checked> Pointer's Gamut</label>
+          <label title="{{ cond $en "Indicative sRGB preview inside the spectral locus (negatives clamped, max-channel normalised)" "光谱轨迹内示意色彩预览（负值截断并按最大通道归一化）" }}"><input type="checkbox" id="cmp-bg"> {{ cond $en "Colour fill" "背景着色" }}</label>
           <button type="button" class="c-btn" id="cmp-swap" aria-label="{{ cond $en "Swap A and B" "交换 A 和 B" }}">⇄ {{ cond $en "Swap" "交换" }}</button>
         </div>
         <div class="c-cmp-custom" data-cmp-custom hidden>

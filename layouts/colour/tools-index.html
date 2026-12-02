@@ -26,10 +26,10 @@
     "zhtags" (slice "3D WebGL" "CAM16 / JMh / ZCAM" "自定义多基色")
     "entags" (slice "3D WebGL" "CAM16 / JMh / ZCAM" "Custom primaries"))
   (dict "slug" "compare"
-    "zhd" (printf "从全部 %d 个色域中任选两个（或自定义原色与白点），在 CIE 1931 色度图上叠画多边形，实时计算 xy 面积、交集占比与 Pointer's Gamut 覆盖率。" $gamutCount)
-    "end" (printf "Compare any two of the %d gamuts (or custom primaries and white point) on the CIE 1931 diagram, with live xy area, intersection share, and Pointer's Gamut coverage." $gamutCount)
-    "zhtags" (slice "CIE 1931" "交集与覆盖率" "导出 SVG / PNG")
-    "entags" (slice "CIE 1931" "Overlap & coverage" "SVG / PNG"))
+    "zhd" (printf "从全部 %d 个色域中任选两个（或自定义原色与白点），在 CIE 1931 xy 与 CIE 1976 u′v′ 色度图上叠画多边形，实时计算面积、交集占比与 Pointer's Gamut 覆盖率。" $gamutCount)
+    "end" (printf "Compare any two of the %d gamuts (or custom primaries and white point) on the CIE 1931 xy and CIE 1976 u′v′ diagrams, with live area, overlap share, and Pointer's Gamut coverage." $gamutCount)
+    "zhtags" (slice "CIE 1931 / 1976" "交集与覆盖率" "导出 SVG / PNG")
+    "entags" (slice "CIE 1931 / 1976" "Overlap & coverage" "SVG / PNG"))
   (dict "slug" "transfer"
     "zhd" "双向叠加 OETF 与 EOTF 传递曲线，自由切换线性/对数亮度、相对峰值、档位与 PQ 码值等 5 种纵轴，随时对照各空间公式参数。"
     "end" "Overlay OETF and EOTF curves across 5 y-axes — linear/log cd/m², relative peak, stops, and PQ code — with per-space selection and live parameter readouts."
