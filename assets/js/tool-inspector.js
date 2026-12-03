@@ -227,6 +227,8 @@
     var sp = spaceBySlug[slug];
     if (!sp) return null;
     if (cfg.curves && cfg.curves[slug] && transfersById['scene:' + slug]) return 'scene:' + slug;
+    /* Cinity RGB D65 的资料页把 EOTF 明确指向 CINITY Log，是全站唯一有具名配对的显示原色 */
+    if (slug === 'cinity-rgb-d65' && transfersById.cinity) return 'cinity';
     if (sp.category === 'Scene Referred' && transfersById['scene-lin']) return 'scene-lin';
     return null;
   }

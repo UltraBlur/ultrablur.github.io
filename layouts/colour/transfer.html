@@ -12,18 +12,26 @@
 {{ $lang := cond $en "en" "zh" }}
 {{ $curves := hugo.Data.curves }}
 {{ $list := slice }}
+{{/* OETF 图只收 Scene Referred；Display Referred（PQ / HLG / CINITY Log）不进选曲清单。 */}}
 {{ range hugo.Data.colourspaces }}
-  {{ range .items }}
-    {{ $c := index $curves .slug }}
-    {{/* 施工中的条目（胶片）在正式环境不进工具，本地预览仍然可见 */}}
-    {{ if and $c (or (not .wip) (eq hugo.Environment "development")) }}
-      {{ $pts := slice }}
-      {{ range $i, $p := $c }}
-        {{ if eq (mod $i 2) 0 }}{{ $pts = $pts | append (dict "x" (index $p 0) "y" (index $p 1)) }}{{ end }}
+  {{ if eq .key "scene" }}
+    {{ range .items }}
+      {{ $c := index $curves .slug }}
+      {{/* 施工中的条目（胶片）在正式环境不进工具，本地预览仍然可见 */}}
+      {{ if and $c (or (not .wip) (eq hugo.Environment "development")) }}
+        {{ $pts := slice }}
+        {{ range $i, $p := $c }}
+          {{ if eq (mod $i 2) 0 }}{{ $pts = $pts | append (dict "x" (index $p 0) "y" (index $p 1)) }}{{ end }}
+        {{ end }}
+        {{ $list = $list | append (dict "slug" .slug "title" (cond $en (.titleEn | default .title) .title) "group" (.group | default "") "curve" $pts) }}
       {{ end }}
-      {{ $list = $list | append (dict "slug" .slug "title" (cond $en (.titleEn | default .title) .title) "group" (.group | default "") "curve" $pts) }}
     {{ end }}
   {{ end }}
+{{ end }}
+{{/* EOTF 模式的 CINITY Log 专用：完整 161 点，不抽稀，与 OETF 清单解耦。 */}}
+{{ $cinityPts := slice }}
+{{ range (index $curves "cinity-log") }}
+  {{ $cinityPts = $cinityPts | append (dict "x" (index . 0) "y" (index . 1)) }}
 {{ end }}
 <div class="c-page" data-lang="{{ $lang }}">
   <div class="c-layout">
@@ -35,7 +43,7 @@
         "items" (slice (dict "title" (cond $en "Tools" "工具") "url" (cond $en "/en/tools/" "/tools/" | relURL)))
       ) }}
       <header class="c-hero"><h1>{{ .Title }}</h1></header>
-      <script type="application/json" id="transfer-data">{{ dict "spaces" $list "lang" $lang | jsonify | safeJS }}</script>
+      <script type="application/json" id="transfer-data">{{ dict "spaces" $list "cinityCurve" $cinityPts "lang" $lang | jsonify | safeJS }}</script>
       <div class="c-tf" data-tf>
         <div class="c-ctl c-tf-controls">
           <div class="c-seg c-tf-modes">

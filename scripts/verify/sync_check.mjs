@@ -45,6 +45,16 @@ const fmt = (n) => Number(n).toLocaleString('en-US');
 console.log('同步检查 · 源码');
 const yaml = read('data/colourspaces.yaml');
 const dataSlugs = new Set([...yaml.matchAll(/^\s+slug:\s*([A-Za-z0-9_-]+)\s*$/gm)].map((m) => m[1]));
+const sceneSlugs = new Set();
+{
+  let groupKey = null;
+  for (const line of yaml.split('\n')) {
+    let m = line.match(/^-\s+key:\s*([a-z]+)\s*$/);
+    if (m) { groupKey = m[1]; continue; }
+    m = line.match(/^\s+slug:\s*([A-Za-z0-9_-]+)\s*$/);
+    if (m && groupKey === 'scene') sceneSlugs.add(m[1]);
+  }
+}
 const zh = new Set(dirs('content/colour'));
 const en = new Set(dirs('content/en/colour'));
 expect('data/colourspaces.yaml 的条目数与中文页一致', dataSlugs.size === zh.size, `${dataSlugs.size} 条 vs ${zh.size} 页`);
@@ -478,6 +488,21 @@ if (builtDir) {
   const inspCurveKeys = Object.keys(inspData.curves || {});
   const curveOrphan = inspCurveKeys.filter((k) => !dataSlugs.has(k));
   expect('取色读数下发的采样曲线都属于已登记空间', curveOrphan.length === 0, curveOrphan.join(', '));
+  expect('取色读数下发 CINITY Log 曲线（配 Cinity RGB）',
+    Boolean(inspData.curves && inspData.curves['cinity-log'] && inspData.curves['cinity-log'].length));
+
+  /* 传递函数：OETF 面板只收 Scene Referred，CINITY Log 的 EOTF 采样单独下发 */
+  for (const p of ['tools/transfer/index.html', 'en/tools/transfer/index.html']) {
+    const html = fs.readFileSync(path.join(builtRoot, p), 'utf8');
+    const parsed = JSON.parse((html.match(/id=transfer-data>([\s\S]*?)<\/script>/) || ['', '{}'])[1]);
+    const badSpaces = (parsed.spaces || []).filter((s) => !sceneSlugs.has(s.slug));
+    expect(`传递函数 OETF 清单只含场景参考：${p}`,
+      Array.isArray(parsed.spaces) && parsed.spaces.length > 0 && badSpaces.length === 0,
+      `混入 ${badSpaces.map((s) => s.slug).join(', ') || '合法'}`);
+    expect(`传递函数 CINITY Log 曲线已独立下发：${p}`,
+      Array.isArray(parsed.cinityCurve) && parsed.cinityCurve.length > 100,
+      parsed.cinityCurve ? parsed.cinityCurve.length : '缺失');
+  }
 
   const smpteHtml = fs.readFileSync(path.join(builtRoot, 'tools/smpte/index.html'), 'utf8');
   expect('SMPTE 页面统计与 meta 一致',

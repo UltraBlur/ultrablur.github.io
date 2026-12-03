@@ -242,9 +242,11 @@
       var sp = (spaces || []).filter(function (s) { return s.slug === slug; })[0];
       var cv = curveFromPairs(curves[slug]);
       if (slug === 'cinity-log') {
-        var top = 0;
-        cv.points.forEach(function (pt) { if (pt[1] >= 0.999 && !top) top = pt[0]; });
-        var sMax = top;
+        /* points 是 [code, stops]：峰值档位在「码值 ≈ 1」处取 stops，
+           不是取该处码值。用 null 判空，避免 0 档被当成未命中。 */
+        var top = null;
+        cv.points.forEach(function (pt) { if (pt[0] >= 0.999 && top === null) top = pt[1]; });
+        var sMax = top === null ? cv.points[cv.points.length - 1][1] : top;
         list.push({
           id: 'cinity', label: { zh: 'CINITY Log', en: 'CINITY Log' }, kind: 'display', abs: false,
           approx: true,

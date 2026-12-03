@@ -31,6 +31,12 @@
     {{ $curves = merge $curves (dict $slug $pairs) }}
   {{ end }}
 {{ end }}
+{{/* CINITY Log 没有原色、不在 $data.spaces 里，但 Cinity RGB D65 的资料页明确以它为 EOTF；单独注入。 */}}
+{{ with (index hugo.Data.curves "cinity-log") }}
+  {{ $pairs := slice }}
+  {{ range . }}{{ $pairs = $pairs | append (dict "c" (index . 1) "s" (index . 0)) }}{{ end }}
+  {{ $curves = merge $curves (dict "cinity-log" $pairs) }}
+{{ end }}
 {{/* 色域下拉：仅显示原色，按「原色 + 白点」去重（P3-D65 / P3-DCI 白点不同不合并） */}}
 {{ $groupOrder := slice "display-gamut" }}
 {{ $groupLabel := dict

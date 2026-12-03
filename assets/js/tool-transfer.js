@@ -67,8 +67,7 @@
     { id: 'hlg', zh: 'HLG（BT.2100 OOTF）', en: 'HLG (BT.2100 OOTF)', need: { lw: true }, fn: function (v, p) { return hlgEotf(v, p.lw); } },
     { id: 'cinity', zh: 'CINITY Log', en: 'CINITY Log', need: { lw: true }, fn: function (v, p) { return cinityEotf(v, p.lw); } }
   ];
-  var cinityCurve = null;
-  spaces.forEach(function (sp) { if (sp.slug === 'cinity-log') cinityCurve = sp.curve; });
+  var cinityCurve = data.cinityCurve || null;
   function cinityEotf(v, lw) {
     if (!cinityCurve || cinityCurve.length < 2) return lw * v;
     var pts = cinityCurve, i, sMax = pts[pts.length - 1].x;
@@ -95,7 +94,7 @@
   TFS.forEach(function (t) { tfParams[t.id] = { lw: 100, lb: 0 }; });
 
   var mode = 'encode';
-  var DEF_SPACES = ['acescct', 'arri-logc4', 'arri-logc3', 'sony-slog3'].filter(function (s) {
+  var DEF_SPACES = ['acescct', 'arri-logc4', 'arri-logc3', 'slog3'].filter(function (s) {
     return spaces.some(function (x) { return x.slug === s; });
   });
   if (!DEF_SPACES.length && spaces.length) DEF_SPACES = [spaces[0].slug];
@@ -156,7 +155,7 @@
     if (mode === 'encode') {
       var groups = {};
       spaces.forEach(function (s) { (groups[s.group || ''] = groups[s.group || ''] || []).push(s); });
-      var names = { camera: lang === 'en' ? 'Cameras' : '相机', film: lang === 'en' ? 'Film' : '胶片', aces: 'ACES', working: lang === 'en' ? 'Working' : '工作空间', 'display-gamut': lang === 'en' ? 'Display primaries' : '显示原色', 'display-tf': lang === 'en' ? 'Display TF' : '显示传递函数', '': '' };
+      var names = { camera: lang === 'en' ? 'Cameras' : '相机', film: lang === 'en' ? 'Film' : '胶片', aces: 'ACES', working: lang === 'en' ? 'Working' : '工作空间', '': '' };
       Object.keys(groups).forEach(function (g) {
         var head = document.createElement('p');
         head.className = 'c-tf-group';
@@ -192,6 +191,7 @@
         cb.addEventListener('change', function () {
           if (cb.checked) selTfs.push(t.id);
           else selTfs = selTfs.filter(function (x) { return x !== t.id; });
+          if (selTfs.length > 8) { selTfs = selTfs.slice(selTfs.length - 8); sync(); }
           buildParamPanel(); draw();
           persist();
         });
@@ -212,9 +212,24 @@
   function frame() {
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     var plotW = W - M.l - M.r, plotH = H - M.t - M.b;
-    var g = el('g', { 'class': 'c-tf-grid' });
-    svg.appendChild(g);
-    return { plotW: plotW, plotH: plotH };
+    /* 曲线统一裁剪到绘图框：超出上下界的采样不再压到坐标轴与标签上。
+       plot 组由调用方在坐标架之后追加，保证曲线盖在网格之上、轴文字之下。 */
+    var defs = el('defs', {});
+    var clip = el('clipPath', { id: 'c-tf-plot-clip' });
+    clip.appendChild(el('rect', { x: M.l, y: M.t, width: plotW, height: plotH }));
+    defs.appendChild(clip);
+    svg.appendChild(defs);
+    var plot = el('g', { 'class': 'c-tf-curves', 'clip-path': 'url(#c-tf-plot-clip)' });
+    return { plotW: plotW, plotH: plotH, plot: plot };
+  }
+
+  /* 空选也留下一致的图例状态，避免画布空白却残留旧图例 */
+  function legendEmpty() {
+    legend.innerHTML = '';
+    var li = document.createElement('li');
+    li.className = 'c-tf-empty';
+    li.textContent = lang === 'en' ? 'No curves selected' : '未选择曲线';
+    legend.appendChild(li);
   }
 
   function axes(sx, sy, x0, x1, y0, y1, xSteps, ySteps, xlabel, ylabel) {
@@ -247,8 +262,7 @@
   function drawEncode() {
     var f = frame();
     var chosen = spaces.filter(function (s) { return selSpaces.indexOf(s.slug) >= 0; });
-    if (!chosen.length) return;
-    var X0 = -8, X1 = 12, yMax = 1;   /* OETF 纵轴恒为编码值 0–1，不受亮度上限影响 */
+    var X0 = -8, X1 = 12, yMax = 1;   /* OETF 纵轴恒为码值 0–1，不受亮度上限影响 */
     function sx(v) { return M.l + (v - X0) / (X1 - X0) * f.plotW; }
     function sy(v) { return M.t + (yMax - v) / yMax * f.plotH; }
     var xs = [], ys = [];
@@ -257,23 +271,17 @@
     for (var y = 0; y <= yMax + 1e-9; y += yStep) ys.push(Math.round(y * 1000) / 1000);
     axes(sx, sy, X0, X1, 0, yMax, xs, ys,
       lang === 'en' ? 'Stops relative to 18% grey' : '相对 18% 灰的档位（stops）',
-      lang === 'en' ? 'Encoded value (0–1)' : '编码值（0–1）');
+      lang === 'en' ? 'Code value (0–1)' : '码值（0–1）');
+    svg.appendChild(f.plot);
 
+    if (!chosen.length) { legendEmpty(); return; }
     chosen.forEach(function (s, i) {
       var color = COLORS[i % COLORS.length], d = '';
       for (var k = 0; k < s.curve.length; k++) {
         var p = s.curve[k];
-        if (p.y > yMax) {
-          var prev = s.curve[k - 1];
-          if (prev && prev.y <= yMax) {
-            var t = (yMax - prev.y) / (p.y - prev.y);
-            d += 'L' + sx(prev.x + t * (p.x - prev.x)).toFixed(1) + ',' + sy(yMax).toFixed(1);
-          }
-          break;
-        }
         d += (d ? 'L' : 'M') + sx(p.x).toFixed(1) + ',' + sy(p.y).toFixed(1);
       }
-      svg.appendChild(el('path', { d: d, fill: 'none', stroke: color, 'stroke-width': 1.6 }));
+      f.plot.appendChild(el('path', { d: d, fill: 'none', stroke: color, 'stroke-width': 1.6 }));
     });
     legend.innerHTML = '';
     chosen.forEach(function (s, i) {
@@ -290,7 +298,6 @@
   function drawDisplay() {
     var f = frame();
     var chosen = TFS.filter(function (t) { return selTfs.indexOf(t.id) >= 0; });
-    if (!chosen.length) return;
 
     var mode = yAxisSel ? yAxisSel.value : 'abs';
     function refOf(t) { return t.need.lw ? tfParams[t.id].lw : (t.ref || 10000); }
@@ -311,7 +318,9 @@
     if (mode === 'abs') {
       hi = nitMax > 0 ? nitMax : lRef;
     } else if (mode === 'log') {
-      hi = Math.log10(nitMax > 0 ? nitMax : 1000); lo = Math.log10(0.01);
+      /* 自动上限要覆盖最亮的曲线（PQ = 10000 cd/m²）；下限保护避免 hi <= lo 除零 */
+      var logTop = nitMax > 0 ? Math.max(nitMax, 0.02) : Math.max(1000, lRef);
+      hi = Math.log10(logTop); lo = Math.log10(0.01);
     } else if (mode === 'rel') {
       hi = nitMax > 0 ? nitMax / lRef : 1; lo = 0;
     } else if (mode === 'stops') {
@@ -342,14 +351,16 @@
     }[mode];
     axes(sx, sy, 0, 1, lo, hi, xs, ys,
       lang === 'en' ? 'Normalised code value' : '归一化码值', ylabel);
+    svg.appendChild(f.plot);
 
+    if (!chosen.length) { legendEmpty(); return; }
     chosen.forEach(function (t, n) {
       var color = COLORS[n % COLORS.length], d = '';
       for (var k = 0; k <= 200; k++) {
         var v = k / 200, L = mapL(t, t.fn(v, tfParams[t.id]));
         d += (d ? 'L' : 'M') + sx(v).toFixed(1) + ',' + sy(L).toFixed(1);
       }
-      svg.appendChild(el('path', { d: d, fill: 'none', stroke: color, 'stroke-width': 1.6 }));
+      f.plot.appendChild(el('path', { d: d, fill: 'none', stroke: color, 'stroke-width': 1.6 }));
     });
 
     legend.innerHTML = '';

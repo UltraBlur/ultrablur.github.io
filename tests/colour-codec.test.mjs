@@ -82,6 +82,19 @@ for (const L of [0.01, 1, 100, 1000, 10000]) {
   ok('PQ 往返 ' + L, near(pq.decode(pq.encode(L)), L, L * 1e-5 + 1e-9));
 }
 
+/* CINITY Log：峰值档位取「码值 ≈ 1.0 处的 stops」（2.5），不是该处码值（0.888）。
+   索引写反会把参考白放大约 3.05 倍。 */
+const cinity = tf('cinity');
+ok('CINITY 满码值 = 参考白', near(cinity.decode(1, { lw: 100 }), 100, 1e-6), cinity.decode(1, { lw: 100 }));
+ok('CINITY 参考白编码回满码值', near(cinity.encode(100, { lw: 100 }), 1, 1e-6), cinity.encode(100, { lw: 100 }));
+for (const L of [1, 10, 50, 100]) {
+  ok('CINITY 往返 ' + L, near(cinity.decode(cinity.encode(L, { lw: 100 }), { lw: 100 }), L, 1e-6),
+    cinity.decode(cinity.encode(L, { lw: 100 }), { lw: 100 }));
+}
+ok('CINITY 随码值单调增加',
+  cinity.decode(0.2, { lw: 100 }) < cinity.decode(0.5, { lw: 100 }) &&
+  cinity.decode(0.5, { lw: 100 }) < cinity.decode(1, { lw: 100 }));
+
 /* 3. HLG 彩色：逐通道幂会破坏中性色平衡 */
 const hlg = tf('hlg');
 const p1000 = { lw: 1000 };

@@ -27,7 +27,7 @@
     if (el) { try { d = JSON.parse(el.textContent) || {}; } catch (e) { d = {}; } }
     var fallback = {
       xStops: '相对 18% 灰的档位（stops）',
-      xEncoded: '编码值（0–1）',
+      xEncoded: '码值（0–1）',
       yLinear: '线性值',
       xNorm: '归一化码值（0–1）',
       xCode: '量化码值（{b}-bit，{m}）',
@@ -363,10 +363,10 @@
       if (mode === 'encode') {
         X0 = -8; X1 = 12; Y0 = 0; Y1 = 1;
         xLabel = '相对 18% 灰的档位（stops）';
-        yLabel = '编码值（0–1）';
+        yLabel = '码值（0–1）';
       } else {
         X0 = 0; X1 = 1; Y0 = -8; Y1 = 12;
-        xLabel = '编码值（0–1）';
+        xLabel = '码值（0–1）';
         yLabel = '相对 18% 灰的档位（stops）';
       }
     }
@@ -632,7 +632,7 @@
       }));
       svg.appendChild(ref);
 
-      /* 曲线裁到编码值 1.0：超过 1.0 的部分不画，交互也停在这一点 */
+      /* 曲线裁到码值 1.0：超过 1.0 的部分不画，交互也停在这一点 */
       var d = '';
       valid = [];
       maxStop = X1;
