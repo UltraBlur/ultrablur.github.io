@@ -5,6 +5,9 @@
 <link rel="stylesheet" href="{{ $vol.RelPermalink }}" integrity="{{ $vol.Data.Integrity }}">
 {{ $jmh := resources.Get "js/lib/aces-jmh.js" | minify | fingerprint }}
 <script defer src="{{ $jmh.RelPermalink }}" integrity="{{ $jmh.Data.Integrity }}"></script>
+{{/* colour-codec.js 的 HLG 公式取自 hlg-ootf.js，必须先加载 */}}
+{{ $hlg := resources.Get "js/lib/hlg-ootf.js" | minify | fingerprint }}
+<script defer src="{{ $hlg.RelPermalink }}" integrity="{{ $hlg.Data.Integrity }}"></script>
 {{ $codec := resources.Get "js/lib/colour-codec.js" | minify | fingerprint }}
 <script defer src="{{ $codec.RelPermalink }}" integrity="{{ $codec.Data.Integrity }}"></script>
 {{ $polar := resources.Get "js/colour-polar.js" | minify | fingerprint }}
@@ -47,7 +50,12 @@
   "primaries-p3-d65" "P3-D65"
   "primaries-p3-dci" "P3-DCI"
   "primaries-adobe-rgb" "Adobe RGB"
-  "cinity-rgb-d65" "Cinity" }}
+  "cinity-rgb-d65" "Cinity"
+  "primaries-smpte-c" "SMPTE-C"
+  "primaries-pal-ebu" "PAL / EBU"
+  "primaries-ntsc-1953" "NTSC 1953"
+  "primaries-apple-rgb" "Apple RGB"
+  "primaries-colormatch-rgb" "ColorMatch" }}
 {{ $gamuts := slice }}
 {{ $seen := dict }}
 {{ range $groupOrder }}

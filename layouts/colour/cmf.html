@@ -5,11 +5,13 @@
 <script defer src="{{ $state.RelPermalink }}" integrity="{{ $state.Data.Integrity }}"></script>
 {{ $math := resources.Get "js/lib/cmf-math.js" | minify | fingerprint }}
 <script defer src="{{ $math.RelPermalink }}" integrity="{{ $math.Data.Integrity }}"></script>
+{{ $index := resources.Get "js/lib/cmf-dataset-index.js" | minify | fingerprint }}
+<script defer src="{{ $index.RelPermalink }}" integrity="{{ $index.Data.Integrity }}"></script>
 {{ $models := resources.Get "js/colour-models.js" | minify | fingerprint }}
 <script defer src="{{ $models.RelPermalink }}" integrity="{{ $models.Data.Integrity }}"></script>
 {{/* 内部版：Apple CMF 只存在于本地（assets/js/local/，不入库）；hugo server 下自动加载。 */}}
 {{ if hugo.IsServer }}{{ $apple := "assets/js/local/apple-cmf.js" }}{{ if os.FileExists $apple }}
-{{ $appleJs := resources.FromString "js/local/apple-cmf.js" (readFile $apple) | minify | fingerprint }}
+{{ $appleJs := resources.FromString "js/local/apple-cmf.js" (os.ReadFile $apple) | minify | fingerprint }}
 <script defer src="{{ $appleJs.RelPermalink }}" integrity="{{ $appleJs.Data.Integrity }}"></script>
 {{ end }}{{ end }}
 {{ $js := resources.Get "js/tool-cmf.js" | minify | fingerprint }}
@@ -19,6 +21,38 @@
 {{ define "section_content" }}
 {{ $en := eq .Params.variant "en" }}
 {{ $lang := cond $en "en" "zh" }}
+{{/*
+  观察者研究数据集目录。
+  · 公开部分来自 data/cmfDatasets.json（目前只有由公开公式计算的 CIE 2006 年龄×视场族）。
+  · Asano（Zenodo 3252742）与 CVRL 的 Stiles & Burch 个体实测数据没有明确再分发许可，
+    只存在于 assets/js/local/cmf-datasets/（被 .git/info/exclude 排除），因此仅在
+    hugo server 下通过 hugo.IsServer 注入；生产构建里这段完全不执行。
+  · 每个条目补一个 url：公开走 static 目录的 relURL，本机走 resources.FromString 出品。
+*/}}
+{{ $dsEntries := slice }}
+{{ range hugo.Data.cmfDatasets.datasets }}{{ $dsEntries = $dsEntries | append . }}{{ end }}
+{{ if hugo.IsServer }}
+  {{ $localCatalog := "assets/js/local/cmf-datasets/index.json" }}
+  {{ if os.FileExists $localCatalog }}
+    {{ range (os.ReadFile $localCatalog | transform.Unmarshal).datasets }}
+      {{ $dsEntries = $dsEntries | append . }}
+    {{ end }}
+  {{ end }}
+{{ end }}
+{{ $datasets := slice }}
+{{ range $dsEntries }}
+  {{ $e := . }}
+  {{ if $e.published }}
+    {{ $e = merge $e (dict "url" (printf "cmf/datasets/%s.json" $e.id | relURL)) }}
+  {{ else if hugo.IsServer }}
+    {{ $raw := printf "assets/js/local/cmf-datasets/%s.json" $e.id }}
+    {{ if os.FileExists $raw }}
+      {{ $r := resources.FromString (printf "cmf/datasets/%s.json" $e.id) (os.ReadFile $raw) }}
+      {{ $e = merge $e (dict "url" $r.RelPermalink) }}
+    {{ end }}
+  {{ end }}
+  {{ if $e.url }}{{ $datasets = $datasets | append $e }}{{ end }}
+{{ end }}
 <div class="c-page c-page--wide" data-lang="{{ $lang }}">
   <div class="c-layout">
     {{ partial "colour-nav.html" (dict "ctx" . "current" "" "en" $en) }}
@@ -32,7 +66,7 @@
       <p class="c-intro">{{ cond $en
         "Compare colour-matching functions (CMF) across observers, and simulate observer metamerism failure (OMF) across display spectra and uniform colour spaces."
         "对比各观察者的光谱三刺激值（CMF），并在多种显示基材与均匀色空间中模拟观察者同色异谱失效（OMF）。" }}</p>
-      <script type="application/json" id="cmf-data">{{ dict "cmfs" hugo.Data.cmf "spds" hugo.Data.displaySpds "lang" $lang | jsonify | safeJS }}</script>
+      <script type="application/json" id="cmf-data">{{ dict "cmfs" hugo.Data.cmf "spds" hugo.Data.displaySpds "datasets" $datasets "lang" $lang | jsonify | safeJS }}</script>
       <div class="c-cmf" data-cmf>
 
         <nav class="c-cmf-tabs" data-tab-nav aria-label="{{ cond $en "Tool mode" "工具模块" }}">
@@ -51,12 +85,17 @@
                 <label>{{ cond $en "Display B" "显示 B" }} <select data-b></select></label>
                 <label>{{ cond $en "Target" "目标" }} <select data-target></select></label>
                 <label class="c-cmf-check"><input type="checkbox" data-cmfbg> {{ cond $en "Overlay CMF" "叠加 CMF" }}</label>
+                <label>{{ cond $en "Population cloud" "人群点云" }} <select data-cloud></select></label>
                 <span class="c-seg" data-scale-mode title="{{ cond $en "Δu′v′ plot scale" "Δu′v′ 比例尺" }}">
                   <button type="button" data-scale="0.012">±0.012</button>
                   <button type="button" data-scale="0.025">±0.025</button>
                   <button type="button" data-scale="auto">{{ cond $en "Auto" "自动" }}</button>
                 </span>
               </div>
+            </div>
+            <div class="c-cmf-injected" data-injected-bar hidden>
+              <span class="c-cmf-injected-text" data-injected-text></span>
+              <button type="button" class="c-cmf-injected-reset" data-injected-reset>{{ cond $en "Restore standard observer" "恢复标准观察者" }}</button>
             </div>
             <details class="c-cmf-custom">
               <summary>{{ cond $en "Custom Gaussian SPD for B" "自定义 B 高斯光谱" }}</summary>
@@ -121,6 +160,7 @@
                     <option value="uv76">CIE 1976 UCS (Δu′, Δv′)</option>
                   </select>
                 </label>
+                <label>{{ cond $en "Population cloud" "人群点云" }} <select data-cloud></select></label>
               </div>
             </div>
             <div class="c-cmf-pair c-cmf-pair--mcal">
@@ -133,7 +173,7 @@
             </div>
             <div class="c-cmf-mcal-wall-wrap">
               <div class="c-cmf-field-head c-cmf-mcal-wall-head">
-                <h3 class="c-cmf-sub">{{ cond $en "Calibrated white-point preview (sRGB, leftmost = true D65, right = calibrated CMFs)" "各 CMF 校准白点大色块预览（sRGB，最左 = 真实 D65，其余 = 各 CMF 校准结果）" }}</h3>
+                <h3 class="c-cmf-sub">{{ cond $en "Calibrated white-point preview (sRGB, highlighted = active evaluating observer)" "各 CMF 校准白点大色块预览（sRGB，白框 = 当前评估观察者参考白）" }}</h3>
               </div>
               <div class="c-cmf-mcal-wall" data-mcal-wall></div>
             </div>
@@ -153,7 +193,8 @@
             <div class="c-cmf-head">
               <h2 class="c-cmf-title">{{ cond $en "CMF curves" "CMF 曲线对比" }}</h2>
               <div class="c-ctl">
-                <label>{{ cond $en "Baseline" "基准观察者" }} <select data-diff-base></select></label>
+                <label data-diff-base-wrap hidden>{{ cond $en "Baseline" "基准观察者" }} <select data-diff-base></select></label>
+                <label data-ds-ref-wrap hidden>{{ cond $en "Diff against" "差值基准" }} <select data-ds-ref></select></label>
                 <span class="c-seg c-cmf-modes" data-mode>
                   <button type="button" data-mode="abs">{{ cond $en "Absolute" "绝对值" }}</button>
                   <button type="button" data-mode="diff">{{ cond $en "Diff" "差值" }}</button>
@@ -164,12 +205,70 @@
                 </span>
               </div>
             </div>
+
+            <div class="c-cmf-srcbar">
+              <span class="c-seg" data-cmf-src>
+                <button type="button" data-src="standard">{{ cond $en "Standard observers" "标准观察者" }}</button>
+                <button type="button" data-src="dataset">{{ cond $en "Research datasets" "研究数据集" }}</button>
+              </span>
+              <span class="c-cmf-ds-note" data-ds-note hidden></span>
+            </div>
+
             <div class="c-cmf-picks" data-picks></div>
-            <figure class="c-cmf-fig">
-              <svg class="c-cmf-curves" viewBox="0 0 760 360" role="img"
-                aria-label="{{ cond $en "Colour-matching functions by wavelength" "各观察者的 CMF 曲线" }}"></svg>
-              <figcaption class="c-cmf-cap" data-curve-cap></figcaption>
-            </figure>
+
+            <div class="c-cmf-ds" data-ds-panel hidden>
+              <div class="c-cmf-ds-tabs" data-ds-tabs></div>
+              <p class="c-cmf-ds-meta" data-ds-meta></p>
+              <div class="c-cmf-curvewrap">
+                <aside class="c-cmf-ds-index" data-ds-index>
+                  <div class="c-cmf-ds-filters">
+                    <input type="search" data-ds-q
+                      placeholder="{{ cond $en "Search ID / age / code…" "搜索编号 / 年龄 / 代号…" }}"
+                      aria-label="{{ cond $en "Search within dataset" "在数据集内检索" }}">
+                    <div class="c-cmf-ds-frow">
+                      <label>{{ cond $en "Field" "视场" }} <select data-ds-fov></select></label>
+                      <label>{{ cond $en "Age" "年龄" }} <select data-ds-age></select></label>
+                    </div>
+                    <div class="c-cmf-ds-frow">
+                      <label>{{ cond $en "Filter" "筛选" }} <select data-ds-out>
+                        <option value="all">{{ cond $en "All" "全部" }}</option>
+                        <option value="median">{{ cond $en "Median band" "中位带" }}</option>
+                        <option value="top10">{{ cond $en "Outliers (top 10%)" "极端 10%" }}</option>
+                      </select></label>
+                      <label>{{ cond $en "Sort" "排序" }} <select data-ds-sort>
+                        <option value="idx">{{ cond $en "Index" "序号" }}</option>
+                        <option value="duv-desc">{{ cond $en "D65 shift" "D65 偏移" }}</option>
+                        <option value="omf-desc">{{ cond $en "Laser OMF" "激光 OMF" }}</option>
+                        <option value="age-asc">{{ cond $en "Age ↑" "年龄 ↑" }}</option>
+                        <option value="age-desc">{{ cond $en "Age ↓" "年龄 ↓" }}</option>
+                      </select></label>
+                    </div>
+                    <div class="c-cmf-ds-quick">
+                      <button type="button" data-ds-preset="representative">{{ cond $en "Representative" "代表样本" }}</button>
+                      <button type="button" data-ds-preset="extremes">{{ cond $en "Extremes" "极端" }}</button>
+                      <button type="button" data-ds-preset="clear">{{ cond $en "Clear" "清空" }}</button>
+                    </div>
+                    <p class="c-cmf-ds-count" data-ds-count></p>
+                  </div>
+                  <ul class="c-cmf-ds-list" data-ds-list></ul>
+                </aside>
+                <figure class="c-cmf-fig c-cmf-fig--ds">
+                  <div class="c-cmf-ds-legend" data-ds-legend hidden></div>
+                  <svg class="c-cmf-curves c-cmf-curves--ds" viewBox="0 0 760 360" role="img"
+                    aria-label="{{ cond $en "Dataset mean with P5–P95 band and selected observers" "数据集均值、P5–P95 包络带与勾选个体" }}"></svg>
+                  <figcaption class="c-cmf-cap" data-ds-cap></figcaption>
+                  <p class="c-cmf-read" data-ds-read></p>
+                </figure>
+              </div>
+            </div>
+
+            <div data-std-fig>
+              <figure class="c-cmf-fig">
+                <svg class="c-cmf-curves" viewBox="0 0 760 360" role="img"
+                  aria-label="{{ cond $en "Colour-matching functions by wavelength" "各观察者的 CMF 曲线" }}"></svg>
+                <figcaption class="c-cmf-cap" data-curve-cap></figcaption>
+              </figure>
+            </div>
             <p class="c-cmf-read" data-curve-read></p>
           </section>
         </div>

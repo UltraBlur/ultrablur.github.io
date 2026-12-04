@@ -26,12 +26,15 @@ run() {
 }
 
 run colour-codec      data/curves.json assets/js/lib/colour-codec.js
+run hlg-ootf          assets/js/lib/hlg-ootf.js assets/js/lib/colour-codec.js layouts/partials/colour-figure.html assets/js/colour.js assets/js/tool-transfer.js content/colour/hlg/index.md
 run tool-state        assets/js/lib/tool-state.js
 run custom-gamut      assets/js/lib/custom-gamut.js assets/js/lib/geom2d.js assets/js/colour-volume-geom.js
 run chart2d           assets/js/chart2d.js assets/js/colour-locus.js assets/js/colour-models.js data/colourspaces.yaml
+run gamut-history     data/colourspaces.yaml
 run cat               assets/js/lib/cat.js
 run transfer-analytic data/curves.json assets/js/lib/colour-codec.js assets/js/lib/transfer-analytic.js
 run cmf-math        data/cmf.json data/displaySpds.json assets/js/lib/cmf-math.js
+run cmf-datasets    data/cmf.json data/displaySpds.json data/cmfDatasets.json assets/js/lib/cmf-math.js assets/js/lib/cmf-dataset-index.js static/cmf/datasets/ciepo06-age-fov.json
 run transform-codegen assets/js/lib/transform-codegen.js assets/js/lib/transfer-analytic.js assets/js/lib/cat.js
 run pointer-gamut     data/pointerGamut.json assets/js/lib/geom2d.js
 run compare-uv        data/pointerGamut.json assets/js/colour-models.js assets/js/lib/geom2d.js

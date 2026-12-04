@@ -9,6 +9,11 @@
   var lang = data.lang || 'zh';
   var spaces = data.spaces.filter(function (s) { return s.curve && s.curve.length; });
 
+  /* HLG 的 OETF / OOTF 与表 5 注 5g 的黑位抬升统一取自 hlg-ootf.js；
+     模板保证它在这个脚本之前加载 */
+  var OOTF = window.HlgOotf;
+  if (!OOTF) console.error('[transfer] 缺少 hlg-ootf.js，HLG 曲线无法绘制');
+
   var COLORS = ['#1f77b4', '#d62728', '#2ca02c', '#9467bd', '#ff7f0e', '#17becf', '#8c564b', '#e377c2'];
 
   /* ---- 显示端 EOTF ---- */
@@ -21,14 +26,9 @@
     if (den <= 0) return 10000;
     return 10000 * Math.pow(num / den, 1 / PQ_M1);
   }
-  function hlgEotf(v, lw) {
-    var a = 0.17883277, b = 0.28466892, c = 0.55991073;
-    var e = v <= 0.5 ? (v * v) / 3 : (Math.exp((v - c) / a) + b) / 12;
-    var lwv = Math.max(lw, 1);
-    var g = (lwv >= 400 && lwv <= 2000)
-      ? 1.2 + 0.42 * Math.log10(lwv / 1000)
-      : 1.2 * Math.pow(1.111, Math.log(lwv / 1000) / Math.LN2);
-    return lw * Math.pow(Math.max(e, 0), g);
+  /* 中性轴 EOTF：γ 随峰值白变化（BT.2100 表 5 注 5f），L_B > 0 时先做注 5g 的 β 偏移 */
+  function hlgEotf(v, lw, lb) {
+    return OOTF.eotf(v, lw, lb);
   }
   function srgbEotf(v, lw) {
     var r = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
@@ -64,7 +64,7 @@
     { id: 'g26', zh: '纯幂函数 γ 2.6', en: 'Pure power γ 2.6', need: { lw: true }, fn: function (v, p) { return power(v, p.lw, 2.6); } },
     { id: 'g28', zh: '纯幂函数 γ 2.8', en: 'Pure power γ 2.8', need: { lw: true }, fn: function (v, p) { return power(v, p.lw, 2.8); } },
     { id: 'pq', zh: 'ST 2084（PQ，绝对亮度）', en: 'ST 2084 (PQ, absolute)', need: {}, fn: function (v) { return pqAt(v); } },
-    { id: 'hlg', zh: 'HLG（BT.2100 OOTF）', en: 'HLG (BT.2100 OOTF)', need: { lw: true }, fn: function (v, p) { return hlgEotf(v, p.lw); } },
+    { id: 'hlg', zh: 'HLG（BT.2100 OOTF）', en: 'HLG (BT.2100 OOTF)', need: { lw: true, lb: true }, fn: function (v, p) { return hlgEotf(v, p.lw, p.lb); } },
     { id: 'cinity', zh: 'CINITY Log', en: 'CINITY Log', need: { lw: true }, fn: function (v, p) { return cinityEotf(v, p.lw); } }
   ];
   var cinityCurve = data.cinityCurve || null;
@@ -90,8 +90,10 @@
     return lw * Math.pow(2, stops - sMax);
   }
 
+  /* 参考显示态：HLG 用 BT.2100 的 1000 cd/m² 参考屏（γ = 1.2），
+     其余曲线按 100 cd/m² 的 SDR 白。1000 与 hlg-ootf.js 的 REF_PEAK 同值。 */
   var tfParams = {};
-  TFS.forEach(function (t) { tfParams[t.id] = { lw: 100, lb: 0 }; });
+  TFS.forEach(function (t) { tfParams[t.id] = { lw: t.id === 'hlg' ? 1000 : 100, lb: 0 }; });
 
   var mode = 'encode';
   var DEF_SPACES = ['acescct', 'arri-logc4', 'arri-logc3', 'slog3'].filter(function (s) {
@@ -295,6 +297,14 @@
     });
   }
 
+  /* 图例文字：HLG 附带当前峰值白与系统伽马，让读者一眼看到所处 OOTF 状态 */
+  function tfLabel(t) {
+    var name = lang === 'en' ? t.en : t.zh;
+    if (t.id !== 'hlg' || !OOTF) return name;
+    var q = tfParams.hlg;
+    return name + ' · ' + q.lw + ' cd/m², γ ' + OOTF.gamma(q.lw).toFixed(2);
+  }
+
   function drawDisplay() {
     var f = frame();
     var chosen = TFS.filter(function (t) { return selTfs.indexOf(t.id) >= 0; });
@@ -370,7 +380,7 @@
       sw.className = 'c-tf-swatch';
       sw.style.background = COLORS[n % COLORS.length];
       li.appendChild(sw);
-      li.appendChild(document.createTextNode(lang === 'en' ? t.en : t.zh));
+      li.appendChild(document.createTextNode(tfLabel(t)));
       legend.appendChild(li);
     });
   }
@@ -385,12 +395,26 @@
       name.className = 'c-tf-param-name';
       name.textContent = lang === 'en' ? t.en : t.zh;
       row.appendChild(name);
+      /* HLG 的 γ 与 β 跟着参数输入实时刷新，和曲线用同一个内核算 */
+      var note = null;
+      if (t.id === 'hlg') {
+        note = document.createElement('span');
+        note.className = 'c-tf-gamma';
+        row.appendChild(note);
+      }
+      function refresh() {
+        if (!note || !OOTF) return;
+        var q = tfParams.hlg;
+        var txt = (lang === 'en' ? 'system gamma γ = ' : '系统伽马 γ = ') + OOTF.gamma(q.lw).toFixed(2);
+        if (q.lb > 0) txt += (lang === 'en' ? ' · black-level β = ' : ' · 黑位 β = ') + OOTF.beta(q.lw, q.lb).toFixed(3);
+        note.textContent = txt;
+      }
       if (t.need.lw) {
         var l = document.createElement('label');
         l.appendChild(document.createTextNode(lang === 'en' ? 'peak white ' : '峰值白 '));
         var i = document.createElement('input');
         i.type = 'number'; i.min = 1; i.max = 10000; i.step = 10; i.value = tfParams[t.id].lw;
-        i.addEventListener('input', function () { var v = parseFloat(i.value); if (isFinite(v) && v > 0) { tfParams[t.id].lw = v; draw(); } });
+        i.addEventListener('input', function () { var v = parseFloat(i.value); if (isFinite(v) && v > 0) { tfParams[t.id].lw = v; refresh(); draw(); } });
         l.appendChild(i);
         l.appendChild(document.createTextNode(' cd/m²'));
         row.appendChild(l);
@@ -400,11 +424,12 @@
         l2.appendChild(document.createTextNode(lang === 'en' ? 'black ' : '黑位 '));
         var i2 = document.createElement('input');
         i2.type = 'number'; i2.min = 0; i2.max = 10; i2.step = 0.01; i2.value = tfParams[t.id].lb;
-        i2.addEventListener('input', function () { var v = parseFloat(i2.value); if (isFinite(v) && v >= 0) { tfParams[t.id].lb = v; draw(); } });
+        i2.addEventListener('input', function () { var v = parseFloat(i2.value); if (isFinite(v) && v >= 0) { tfParams[t.id].lb = v; refresh(); draw(); } });
         l2.appendChild(i2);
         l2.appendChild(document.createTextNode(' cd/m²'));
         row.appendChild(l2);
       }
+      refresh();
       params.appendChild(row);
     });
   }

@@ -1,10 +1,14 @@
 /* 码值换算内核：范围展开 → 解码 → 线性 RGB / XYZ → 编码 → 范围打包。
-   只做数学换算，不含 tone mapping、gamut mapping 或自动裁剪。 */
+   只做数学换算，不含 tone mapping、gamut mapping 或自动裁剪。
+   HLG 的公式不在这里维护：统一取自 hlg-ootf.js（页面需先加载该脚本）。 */
 (function (root, factory) {
-  var api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
+  var isNode = typeof module === 'object' && module.exports;
+  var hlg = isNode ? require('./hlg-ootf.js') : root.HlgOotf;
+  if (!hlg) throw new Error('colour-codec.js 需要 hlg-ootf.js（先加载它）');
+  var api = factory(hlg);
+  if (isNode) module.exports = api;
   else root.ColourCodec = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (HLG) {
   'use strict';
 
   var EPS = 1e-9;
@@ -82,21 +86,13 @@
     return Math.pow((PQ.c1 + PQ.c2 * p) / (1 + PQ.c3 * p), PQ.m2);
   }
 
-  var HLG = { a: 0.17883277, b: 0.28466892, c: 0.55991073 };
-  function hlgInvOetf(e) {
-    return e <= 0.5 ? (e * e) / 3 : (Math.exp((e - HLG.c) / HLG.a) + HLG.b) / 12;
-  }
-  function hlgOetf(E) {
-    if (E <= 1 / 12) return Math.sqrt(3 * Math.max(E, 0));
-    return HLG.a * Math.log(12 * Math.max(E, 0) - HLG.b) + HLG.c;
-  }
-  function hlgGamma(lw) {
-    var v = Math.max(lw, 1);
-    if (v >= 400 && v <= 2000) return 1.2 + 0.42 * Math.log10(v / 1000);
-    return 1.2 * Math.pow(1.111, Math.log(v / 1000) / Math.LN2);
-  }
+  /* HLG：公式在 hlg-ootf.js，这里只保留薄封装，供既有调用点与测试沿用旧名 */
+  function hlgInvOetf(e) { return HLG.invOetf(e); }
+  function hlgOetf(E) { return HLG.oetf(E); }
+  function hlgGamma(lw, lamb) { return HLG.gamma(lw, lamb); }
+  function hlgBeta(lw, lb, lamb) { return HLG.beta(lw, lb, lamb); }
   /* BT.2020 场景亮度系数；非 BT.2020 原色不能直接借用 */
-  var LUMA2020 = [0.2627, 0.6780, 0.0593];
+  var LUMA2020 = HLG.LUMA2020;
   function luma(rgb, coef) {
     return coef[0] * rgb[0] + coef[1] * rgb[1] + coef[2] * rgb[2];
   }
@@ -209,22 +205,9 @@
     });
     list.push({
       id: 'hlg', label: { zh: 'HLG（BT.2100）', en: 'HLG (BT.2100)' }, kind: 'display', abs: false,
-      need: { lw: true, bt2020: true }, vector: true,
-      decode: function (v, p) {
-        var S = [hlgInvOetf(v[0]), hlgInvOetf(v[1]), hlgInvOetf(v[2])];
-        var Y = luma(S, LUMA2020);
-        var g = hlgGamma(p.lw);
-        var k = p.lw * Math.pow(Math.max(Y, 1e-8), g - 1);
-        return [k * S[0], k * S[1], k * S[2]];
-      },
-      encode: function (RGB, p) {
-        var Yd = luma(RGB, LUMA2020);
-        if (!(Yd > 0)) return [0, 0, 0];
-        var g = hlgGamma(p.lw);
-        var Ys = Math.pow(Math.max(Yd, 0) / p.lw, 1 / g);
-        var k = p.lw * Math.pow(Math.max(Ys, 1e-8), g - 1);
-        return [hlgOetf(RGB[0] / k), hlgOetf(RGB[1] / k), hlgOetf(RGB[2] / k)];
-      }
+      need: { lw: true, lb: true, bt2020: true }, vector: true,
+      decode: function (v, p) { return HLG.decode(v, p.lw, p.lb, p.lamb); },
+      encode: function (RGB, p) { return HLG.encode(RGB, p.lw, p.lb, p.lamb); }
     });
 
     /* 场景线性：ACES2065-1 / ACEScg 这类线性编码用一条通用项代表，
@@ -458,6 +441,8 @@
     pqEncode: pqEncode,
     hlgInvOetf: hlgInvOetf,
     hlgOetf: hlgOetf,
+    hlgGamma: hlgGamma,
+    hlgBeta: hlgBeta,
     adaptation: adaptation,
     inv3: inv3,
     mul: mul,

@@ -34,6 +34,9 @@
 {{ end }}
 {{ $manual := false }}
 {{ range $list }}{{ if eq .v "custom" }}{{ $manual = true }}{{ end }}{{ end }}
+{{/* HLG 专属控件（系统伽马读数、多峰值对比）只在下拉里真能选到 HLG 时渲染 */}}
+{{ $hasHlg := false }}
+{{ range $list }}{{ if eq .v "hlg" }}{{ $hasHlg = true }}{{ end }}{{ end }}
 <figure class="c-fig{{ if $eotf }} c-fig--eotf{{ end }}" data-chart="{{ .kind }}">
   <div class="c-chart">
     {{ if $gamut }}<canvas aria-hidden="true"></canvas>{{ end }}
@@ -58,7 +61,24 @@
     <div class="c-eotf-group">
       <label>{{ $t.peakWhite }} <input class="c-eotf-lw" type="number" value="{{ .lwDefault | default 100 }}" min="1" max="10000" step="10"> cd/m²</label>
       <label>{{ $t.blackLevel }} <input class="c-eotf-lb" type="number" value="0" min="0" max="10" step="0.01" disabled> cd/m²</label>
+      {{ if $hasHlg }}
+      <span class="c-eotf-hlg" hidden>
+        <span class="c-eotf-hlg-g" title="{{ $t.note5f }}">{{ $t.hlgGamma }} <b>1.20</b></span>
+        <span class="c-eotf-hlg-b" title="{{ $t.note5g }}" hidden>{{ $t.hlgBeta }} <b>0.000</b></span>
+      </span>
+      {{ end }}
     </div>
+    {{ if $hasHlg }}
+    <div class="c-eotf-group c-eotf-group--hlg" hidden>
+      <label class="c-eotf-check" title="{{ $t.hlgFamilyNote }}"><input class="c-eotf-family" type="checkbox"> {{ $t.hlgFamily }}</label>
+      <label class="c-eotf-fax is-off">{{ $t.yAxisTitle }}
+        <select class="c-eotf-faxis" disabled>
+          <option value="rel">{{ $t.optRelLw }}</option>
+          <option value="abs">{{ $t.optAbsCd }}</option>
+        </select>
+      </label>
+    </div>
+    {{ end }}
     <div class="c-eotf-group c-eotf-group--x">
       <label>{{ $t.xAxis }}
         <select class="c-eotf-xmode">

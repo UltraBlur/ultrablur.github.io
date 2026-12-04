@@ -114,7 +114,7 @@ for (let i = 0; i < slugMarks.length; i++) {
     primaries: [parse(prim[1]), parse(prim[2]), parse(prim[3])]
   });
 }
-ok('data/colourspaces.yaml 解析出 49 个含原色的空间', entries.length === 49, entries.length);
+ok('data/colourspaces.yaml 解析出 54 个含原色的空间', entries.length === 54, entries.length);
 ok('条目按 slug 正确切分（无原色的传递函数条目不借下一条原色）',
   entries.some((e) => e.slug === 'adx10') &&
   entries.some((e) => e.slug === 'filmlight-pdlog-adx') &&
@@ -126,10 +126,11 @@ const WHITES = {
   'D50': [0.3457, 0.3585],
   'D60': [0.32168, 0.33767],
   'ACES D60': [0.32168, 0.33767],
-  'P3-DCI': [0.3140, 0.3510]
+  'P3-DCI': [0.3140, 0.3510],
+  'C': [0.31006, 0.31616]
 };
 const unknownWhite = entries.filter((e) => !WHITES[e.whiteName]);
-ok('49 个空间的白点名都有已知 xy', unknownWhite.length === 0,
+ok('54 个空间的白点名都有已知 xy', unknownWhite.length === 0,
   unknownWhite.map((e) => e.slug + ':' + e.whiteName).join(', '));
 
 const badSpaces = [];
@@ -140,7 +141,7 @@ entries.forEach((entry) => {
     SRGB.primaries.concat([SRGB.white], entry.primaries, [white]), W, H, M, OPTS);
   if (outsidePlot(dom, entry.primaries.concat([white], LOCUS)).length) badSpaces.push(entry.slug);
 });
-ok('49 个内置色域逐一与 sRGB 配对均无越界', badSpaces.length === 0, badSpaces.join(', '));
+ok('54 个内置色域逐一与 sRGB 配对均无越界', badSpaces.length === 0, badSpaces.join(', '));
 
 function entryOf(slug) {
   const e = entries.filter((x) => x.slug === slug)[0];

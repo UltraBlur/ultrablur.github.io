@@ -32,6 +32,7 @@
       xNorm: '归一化码值（0–1）',
       xCode: '量化码值（{b}-bit，{m}）',
       yLum: '亮度（cd/m²）',
+      yRel: '相对亮度（L / L_w）',
       tipStops: '档位',
       tipCode: '码值',
       tipNorm: '归一化',
@@ -768,6 +769,10 @@
   /* CINITY Log：由采样曲线反推 EOTF（锚定峰值白） */
   var CINITY_PTS = null;
 
+  /* 多峰值对比的参考峰值白（cd/m²）与配色。配色与 tool-transfer.js 的色板前五色一致 */
+  var HLG_FAMILY = [100, 400, 1000, 2000, 4000];
+  var HLG_FAMILY_COLORS = ['#1f77b4', '#d62728', '#2ca02c', '#9467bd', '#ff7f0e'];
+
   function cinityEotf(v, lw) {
     if (!CINITY_PTS || CINITY_PTS.length < 2) return lw * v;
     var pts = CINITY_PTS, i;
@@ -826,6 +831,9 @@
   }
 
   function initEOTF(fig) {
+    /* HLG 的 OETF / OOTF / 黑位抬升统一取自 hlg-ootf.js（页面在同一次加载里注入） */
+    var OOTF = window.HlgOotf;
+    if (!OOTF) { console.error('[eotf] 缺少 hlg-ootf.js'); return; }
     var chart = fig.querySelector('.c-chart');
     var svg = fig.querySelector('svg');
     var tip = fig.querySelector('.c-tip');
@@ -838,6 +846,13 @@
     var lbInput = fig.querySelector('.c-eotf-lb');
     var gInput = fig.querySelector('.c-eotf-g');
     var logBox = fig.querySelector('.c-eotf-log');
+    var familyBox = fig.querySelector('.c-eotf-family');
+    var familyAxisSel = fig.querySelector('.c-eotf-faxis');
+    var hlgGroup = fig.querySelector('.c-eotf-group--hlg');
+    var hlgReadout = fig.querySelector('.c-eotf-hlg');
+    var hlgGammaOut = fig.querySelector('.c-eotf-hlg-g b');
+    var hlgBetaWrap = fig.querySelector('.c-eotf-hlg-b');
+    var hlgBetaOut = fig.querySelector('.c-eotf-hlg-b b');
     var xSel = fig.querySelector('.c-eotf-xmode');
     var bitSel = fig.querySelector('.c-eotf-bits');
     var rangeSel = fig.querySelector('.c-eotf-range');
@@ -860,6 +875,8 @@
         lw: lwInput ? Math.max(parseFloat(lwInput.value) || 100, 0.01) : 100,
         lb: lbInput ? Math.max(parseFloat(lbInput.value) || 0, 0) : 0,
         log: logBox ? logBox.checked : false,
+        family: familyBox ? familyBox.checked : false,
+        familyAxis: familyAxisSel ? familyAxisSel.value : 'rel',
         gamma: clampGamma(gInput ? parseFloat(gInput.value) : 2.2),
         xmode: xSel ? xSel.value : 'norm',
         bits: bits,
@@ -870,21 +887,16 @@
       };
     }
 
-    function hlgEotf(v, lw) {
-      /* BT.2100：OETF 反变换 + OOTF（中性通道，γ 随显示亮度变化） */
-      var a = 0.17883277, b = 0.28466892, c = 0.55991073;
-      var e = v <= 0.5 ? (v * v) / 3 : (Math.exp((v - c) / a) + b) / 12;
-      /* BT.2100 表 5 注 5f：400–2000 cd/m² 用对数式，超出范围用扩展式 */
-      var lwv = Math.max(lw, 1);
-      var g = (lwv >= 400 && lwv <= 2000)
-        ? 1.2 + 0.42 * Math.log10(lwv / 1000)
-        : 1.2 * Math.pow(1.111, Math.log(lwv / 1000) / Math.LN2);
-      return lw * Math.pow(Math.max(e, 0), g);
+    /* HLG（BT.2100）：逆 OETF → OOTF 的中性轴退化式 L = L_w·E^γ。
+       γ 随峰值白变化（表 5 注 5f）；L_B > 0 时先做表 5 注 5g 的 β 信号偏移，
+       L_B = 0 时 β = 0，与无抬升版本逐位相同。公式本体在 hlg-ootf.js。 */
+    function hlgEotf(v, lw, lb) {
+      return OOTF.eotf(v, lw, lb);
     }
 
     function eotf(type, v, lw, lb, gam) {
       if (type === 'pq') return pqEotf(v);
-      if (type === 'hlg') return hlgEotf(v, lw);
+      if (type === 'hlg') return hlgEotf(v, lw, lb);
       if (type === 'cinity') return cinityEotf(v, lw);
       if (type === 'srgb') {
         var r = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
@@ -914,6 +926,12 @@
       return m * pw;
     }
 
+    /* 曲线在某个码值处的纵轴取值：家族相对模式下按各自峰值归一到 0–1 */
+    function curveLum(p, cv, familyRel, V) {
+      var L = eotf(p.type, V, cv.lw, cv.lb, p.gamma);
+      return familyRel ? L / cv.lw : L;
+    }
+
     function draw() {
       var p = params();
       var W = chart.clientWidth;
@@ -927,9 +945,26 @@
       svg.setAttribute('height', H);
       while (svg.firstChild) svg.removeChild(svg.firstChild);
 
-      var absolute = p.type === 'pq';
-      var yMax = absolute ? 10000 : p.lw;
-      var yMin = p.log ? Math.max(0.01, absolute ? 0.005 : p.lw * 1e-4) : 0;
+      /* 多峰值对比：五条参考曲线固定 L_B = 0，只让峰值白变化。
+         相对亮度下五条都从 (0,0) 走到 (1,1)，γ(L_w) 的扇形差异最直观；
+         绝对亮度下纵轴上限取 max(4000, 当前 L_w)。 */
+      var familyOn = p.family && p.type === 'hlg';
+      var familyRel = familyOn && p.familyAxis !== 'abs';
+      var absolute = p.type === 'pq' || (familyOn && !familyRel);
+      var yMax;
+      if (p.type === 'pq') yMax = 10000;
+      else if (familyOn && !familyRel) yMax = Math.max(HLG_FAMILY[HLG_FAMILY.length - 1], p.lw);
+      else if (familyRel) yMax = 1;
+      else yMax = p.lw;
+      var yMin;
+      if (!p.log) yMin = 0;
+      else if (familyOn) yMin = 0.01;
+      else {
+        yMin = Math.max(0.01, absolute ? 0.005 : p.lw * 1e-4);
+        /* 黑位抬升后 E' = 0 落在 L_B，比默认下限更暗时把纵轴放低，
+           否则左端点会贴在底边上被裁掉 */
+        if (p.type === 'hlg' && p.lb > 0) yMin = Math.max(0.01, Math.min(yMin, p.lb / 2));
+      }
       var y0 = p.log ? Math.log10(yMin) : yMin;
       var y1 = p.log ? Math.log10(yMax) : yMax;
       var bottom = M.t + plotH;
@@ -941,7 +976,14 @@
         var t = p.log ? Math.log10(Math.max(L, yMin)) : L;
         return M.t + (y1 - t) / (y1 - y0) * plotH;
       };
-      geo = { sx: sx, sy: sy, plotW: plotW, plotH: plotH, H: H, p: p, yMax: yMax, yMin: yMin, xMax: xMax, codeMode: codeMode };
+      var curves = familyOn
+        ? HLG_FAMILY.map(function (lw) { return { lw: lw, lb: 0, main: Math.abs(lw - p.lw) < 0.5 }; })
+        : [{ lw: p.lw, lb: p.lb, main: true }];
+      geo = {
+        sx: sx, sy: sy, plotW: plotW, plotH: plotH, H: H, p: p,
+        yMax: yMax, yMin: yMin, xMax: xMax, codeMode: codeMode,
+        curves: curves, familyOn: familyOn, familyRel: familyRel
+      };
 
       var grid = svgEl('g', { 'class': 'c-grid' });
       var axis = svgEl('g', { 'class': 'c-axis' });
@@ -996,16 +1038,24 @@
       }
 
       /* 曲线 */
-      var d = '';
       var N = 240;
-      for (i = 0; i <= N; i++) {
-        var xv2 = xMax * i / N;
-        var V = codeMode ? codeToSignal(xv2, p) : xv2;
-        var L2 = eotf(p.type, V, p.lw, p.lb, p.gamma);
-        if (L2 > yMax * 1.0001) break;
-        d += (d ? 'L' : 'M') + sx(xv2).toFixed(1) + ',' + sy(L2).toFixed(1);
-      }
-      if (d) svg.appendChild(svgEl('path', { d: d, 'class': 'c-curve' }));
+      curves.forEach(function (cv, ci) {
+        var d = '';
+        for (i = 0; i <= N; i++) {
+          var xv2 = xMax * i / N;
+          var V = codeMode ? codeToSignal(xv2, p) : xv2;
+          var L2 = curveLum(p, cv, familyRel, V);
+          if (L2 > yMax * 1.0001) break;
+          d += (d ? 'L' : 'M') + sx(xv2).toFixed(1) + ',' + sy(L2).toFixed(1);
+        }
+        if (!d) return;
+        if (!familyOn) {
+          svg.appendChild(svgEl('path', { d: d, 'class': 'c-curve' }));
+          return;
+        }
+        var attrs = { d: d, 'class': 'c-fam' + (cv.main ? ' is-main' : ''), stroke: HLG_FAMILY_COLORS[ci] };
+        svg.appendChild(svgEl('path', attrs));
+      });
 
       svg.appendChild(svgEl('rect', { x: sx(0), y: sy(yMax), width: plotW, height: plotH, fill: 'none', 'class': 'c-frame' }));
 
@@ -1018,14 +1068,46 @@
         x: 17, y: sy(yMax) + plotH / 2, 'text-anchor': 'middle', 'class': 'c-axtitle',
         transform: 'rotate(-90 17 ' + (sy(yMax) + plotH / 2) + ')'
       });
-      ly.textContent = UI.yLum;
+      ly.textContent = familyRel ? UI.yRel : UI.yLum;
       svg.appendChild(ly);
+
+      /* 家族图例：左上角（HLG 曲线在低码值处贴近 0，这一块始终空着） */
+      if (familyOn) {
+        var legend = svgEl('g', { 'class': 'c-legend' });
+        var rows = svgEl('g', {});
+        curves.forEach(function (cv, ci) {
+          var ry = sy(yMax) + 16 + ci * 13;
+          rows.appendChild(svgEl('line', {
+            x1: sx(0) + 8, y1: ry - 3.5, x2: sx(0) + 22, y2: ry - 3.5,
+            stroke: HLG_FAMILY_COLORS[ci], 'stroke-width': cv.main ? 2.6 : 1.6
+          }));
+          var t = svgEl('text', { x: sx(0) + 27, y: ry, 'class': 'c-legend-t' });
+          t.textContent = cv.lw + ' cd/m² · γ ' + OOTF.gamma(cv.lw).toFixed(2);
+          rows.appendChild(t);
+        });
+        legend.appendChild(rows);
+        svg.appendChild(legend);
+        try {
+          var bb = rows.getBBox();
+          legend.insertBefore(svgEl('rect', {
+            x: bb.x - 6, y: bb.y - 5, width: bb.width + 12, height: bb.height + 10, 'class': 'c-legend-bg'
+          }), rows);
+        } catch (e) { /* 量不到就不画底板，图例文字照常显示 */ }
+      }
 
       var cross = svgEl('g', { 'class': 'c-cross', opacity: '0' });
       cross.appendChild(svgEl('line', { x1: 0, y1: sy(yMax), x2: 0, y2: bottom, 'class': 'c-crossline' }));
-      cross.appendChild(svgEl('circle', { cx: 0, cy: 0, r: 3.4, 'class': 'c-crossdot' }));
+      var nDots = familyOn ? curves.length : 1;
+      var dots = [];
+      for (i = 0; i < nDots; i++) {
+        var dot = svgEl('circle', { cx: 0, cy: 0, r: 3.4, 'class': 'c-crossdot' });
+        if (familyOn) dot.setAttribute('fill', HLG_FAMILY_COLORS[i]);
+        cross.appendChild(dot);
+        dots.push(dot);
+      }
       svg.appendChild(cross);
       geo.cross = cross;
+      geo.dots = dots;
     }
 
     function hide() {
@@ -1041,18 +1123,29 @@
       var xv = (px - M.l) / geo.plotW * geo.xMax;
       var p = geo.p;
       var V = geo.codeMode ? codeToSignal(xv, p) : xv;
-      var L = eotf(p.type, V, p.lw, p.lb, p.gamma);
-      var cx = geo.sx(xv), cy = geo.sy(L);
+      var cx = geo.sx(xv);
       geo.cross.setAttribute('opacity', '1');
       geo.cross.children[0].setAttribute('x1', cx);
       geo.cross.children[0].setAttribute('x2', cx);
-      geo.cross.children[1].setAttribute('cx', cx);
-      geo.cross.children[1].setAttribute('cy', cy);
+      var rows = '';
+      geo.curves.forEach(function (cv, ci) {
+        var L = curveLum(p, cv, geo.familyRel, V);
+        var dot = geo.dots[ci];
+        if (dot) { dot.setAttribute('cx', cx); dot.setAttribute('cy', geo.sy(L)); }
+        if (!geo.familyOn) return;
+        rows += '<span class="c-tip-row"><span class="c-tip-k">' + cv.lw + ' cd/m²</span>' +
+          (geo.familyRel ? (L * 100).toFixed(2) + '%' : L.toFixed(2) + ' cd/m²') + '</span>';
+      });
       var head = geo.codeMode
         ? '<span class="c-tip-row"><span class="c-tip-k">' + UI.tipCode + '</span>' + Math.round(xv) + '</span>' +
           '<span class="c-tip-row"><span class="c-tip-k">' + UI.tipNorm + '</span>' + V.toFixed(3) + '</span>'
         : '<span class="c-tip-row"><span class="c-tip-k">' + UI.tipCode + '</span>' + V.toFixed(3) + '</span>';
-      tip.innerHTML = head + '<span class="c-tip-row"><span class="c-tip-k">' + UI.tipLum + '</span>' + L.toFixed(2) + ' cd/m²</span>';
+      if (geo.familyOn) {
+        tip.innerHTML = head + rows;
+      } else {
+        var L1 = curveLum(p, geo.curves[0], false, V);
+        tip.innerHTML = head + '<span class="c-tip-row"><span class="c-tip-k">' + UI.tipLum + '</span>' + L1.toFixed(2) + ' cd/m²</span>';
+      }
       tip.style.opacity = '1';
       var tw = tip.offsetWidth, th = tip.offsetHeight;
       var left = px + 16, top = py - th - 12;
@@ -1062,11 +1155,32 @@
       tip.style.top = top + 'px';
     }
 
+    /* γ / β 读数与 HLG 专属控件的显隐统一收敛在这里，避免切换曲线时残留旧状态 */
     function syncControls() {
       var p = params();
-      if (lbInput) lbInput.disabled = p.type !== 'bt1886';
+      var isHlg = p.type === 'hlg';
+      var familyOn = isHlg && p.family;
+      /* 多峰值对比固定 L_B = 0，家族模式下黑位输入框不起作用，一并禁用 */
+      if (lbInput) lbInput.disabled = (p.type !== 'bt1886' && !isHlg) || familyOn;
       if (lwInput) lwInput.disabled = p.type === 'pq';
       if (gInput) gInput.disabled = p.type !== 'custom';
+      if (familyBox) {
+        if (!isHlg) familyBox.checked = false;
+        familyBox.disabled = !isHlg;
+      }
+      if (hlgGroup) hlgGroup.hidden = !isHlg;
+      if (hlgReadout) hlgReadout.hidden = !isHlg;
+      if (isHlg && hlgGammaOut) hlgGammaOut.textContent = OOTF.gamma(p.lw).toFixed(2);
+      if (hlgBetaWrap) {
+        var showBeta = isHlg && !familyOn && p.lb > 0;
+        hlgBetaWrap.hidden = !showBeta;
+        if (showBeta && hlgBetaOut) hlgBetaOut.textContent = OOTF.beta(p.lw, p.lb).toFixed(3);
+      }
+      if (familyAxisSel) {
+        familyAxisSel.disabled = !familyOn;
+        var faxis = familyAxisSel.closest('.c-eotf-fax');
+        if (faxis) faxis.classList.toggle('is-off', !familyOn);
+      }
       var codeMode = p.xmode === 'code';
       if (bitSel) bitSel.disabled = !codeMode;
       if (rangeSel) rangeSel.disabled = !codeMode;
@@ -1074,15 +1188,17 @@
       if (xGroup) xGroup.classList.toggle('is-off', !codeMode);
     }
 
-    [sel, xSel, bitSel, rangeSel].forEach(function (el) {
+    [sel, xSel, bitSel, rangeSel, familyBox, familyAxisSel].forEach(function (el) {
       if (el) el.addEventListener('change', function () { syncControls(); draw(); hide(); });
     });
     [lwInput, lbInput, gInput].forEach(function (el) {
-      if (el) el.addEventListener('input', function () { draw(); });
+      /* 峰值白 / 黑位同时驱动 γ 与 β 读数，所以这里也要走一遍 syncControls */
+      if (el) el.addEventListener('input', function () { syncControls(); draw(); });
     });
     /* 手动 γ 超出区间时曲线按钳位值画，离开输入框后把数值也写回钳位值，避免显示与曲线不一致 */
     if (gInput) gInput.addEventListener('change', function () {
       gInput.value = String(clampGamma(parseFloat(gInput.value)));
+      syncControls();
       draw();
     });
     if (logBox) logBox.addEventListener('change', function () { draw(); });

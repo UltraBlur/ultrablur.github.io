@@ -21,6 +21,23 @@
   SETS.forEach(function (s) { SET[s.id] = s; });
   DISPS.forEach(function (d) { D[d.id] = d; });
 
+  /* 观察者研究数据集：目录由模板按构建模式注入（公开构建只有 CIE 2006）。
+     数据本体按需 fetch，同一份解析结果在 DS_CACHE 里与“CMF 预览”和 OMF 点云共用。 */
+  var DSI = (typeof window !== 'undefined' && window.CmfDatasetIndex) || null;
+  var DSDATA = DATA.datasets || [];
+  var DS = {};
+  DSDATA.forEach(function (e) { DS[e.id] = e; });
+  var DS_IDS = DSDATA.map(function (e) { return e.id; });
+  var DS_CACHE = {};
+  var DS_INDEX = {};
+  var DS_ERR = {};
+  var DS_TOUCHED = {};
+  var activeDsObs = null;
+
+  function activeObs() {
+    return activeDsObs || SET[state.obs] || SETS[0];
+  }
+
   /* 内部版专用：Apple CMF 2026 只在 window.AppleCmf 存在时出现。
      这份数据由 assets/js/local/apple-cmf.js 提供（不入库），公开构建没有它，
      页面就保持 6 套观察者；内部密文页由 scripts/internal/build_protected.py 注入。 */
@@ -114,7 +131,18 @@
     cb: { type: 'number', default: 458, min: 380, max: 780 },
     fr: { type: 'number', default: 18, min: 2, max: 140 },
     fg: { type: 'number', default: 20, min: 2, max: 140 },
-    fb: { type: 'number', default: 16, min: 2, max: 140 }
+    fb: { type: 'number', default: 16, min: 2, max: 140 },
+    /* 研究数据集二级模式。旧链接没有这些参数时一律回落到标准观察者模式。 */
+    cmfSrc: { type: 'string', default: 'standard', values: ['standard', 'dataset'] },
+    ds: { type: 'string', default: DS_IDS[0] || '', values: DS_IDS },
+    dsPick: { type: 'list', default: [], max: 4 },
+    dsQ: { type: 'string', default: '' },
+    dsFov: { type: 'string', default: 'all' },
+    dsAge: { type: 'string', default: 'all' },
+    dsOut: { type: 'string', default: 'all', values: ['all', 'median', 'top10'] },
+    dsSort: { type: 'string', default: 'idx', values: ['idx', 'duv-desc', 'omf-desc', 'age-asc', 'age-desc'] },
+    dsRef: { type: 'string', default: 'mean' },
+    cloud: { type: 'string', default: 'none', values: ['none'].concat(DS_IDS) }
   };
 
   var state = TS ? TS.parse(SCHEMA, window.location.search) : JSON.parse(JSON.stringify({
@@ -122,7 +150,9 @@
     curves: ['cie1931-2', 'cie2015-2', 'potera-10'], mode: 'abs', layout: 'combined', scale: '0.012', adapt: 'none',
     a: 'sony-hx3110', b: 'cinity-x-led', target: 'd65', cmfbg: false, custom: false,
     mcalDisp: 'cinity-x-led', mcalRef: 'cie2015-2', mcalUcs: 'lab',
-    cr: 628, cg: 532, cb: 458, fr: 18, fg: 20, fb: 16
+    cr: 628, cg: 532, cb: 458, fr: 18, fg: 20, fb: 16,
+    cmfSrc: 'standard', ds: DS_IDS[0] || '', dsPick: [], dsQ: '',
+    dsFov: 'all', dsAge: 'all', dsOut: 'all', dsSort: 'idx', dsRef: 'mean', cloud: 'none'
   }));
 
   /* ---------------------------------------------------------------- 工具 */
@@ -188,9 +218,10 @@
     var chB = state.custom ? customShapes() : [b.r, b.g, b.b];
     var tgt = TARGET[state.target] || TARGETS[0];
     var targetXy = resolveTargetXy(tgt, SET[state.cal]);
+    var evalObs = activeObs();
     var result = M.evaluate({
-      a: chA, b: chB, cal: SET[state.cal], obs: SET[state.obs],
-      target: targetXy, planckian: planckianFor(SET[state.obs]), step: GRID.step
+      a: chA, b: chB, cal: SET[state.cal], obs: evalObs,
+      target: targetXy, planckian: planckianFor(evalObs), step: GRID.step
     });
     return { a: a, b: b, chA: chA, chB: chB, tgt: tgt, targetXy: targetXy, r: result };
   }
@@ -247,7 +278,7 @@
   }
 
   function drawCurves() {
-    var svg = root.querySelector('.c-cmf-curves');
+    var svg = root.querySelector('[data-std-fig] .c-cmf-curves');
     if (!svg) return;
     clear(svg);
     var W = 760, L = 48, R = 16, T = 18, B = 50;
@@ -270,14 +301,13 @@
         var refCh = ref ? curveChannel(ref, ch) : null;
         chosen.forEach(function (s) {
           var v = curveChannel(s, ch);
-          var pk = Math.max.apply(null, v) || 1;
           for (var i = 0; i < v.length; i++) {
-            var val = state.mode === 'norm' ? v[i] / pk : isDiff ? v[i] - refCh[i] : v[i];
+            var val = isDiff ? v[i] - refCh[i] : v[i];
             maxY = Math.max(maxY, Math.abs(val));
           }
         });
       }
-      maxY = state.mode === 'norm' ? 1.04 : maxY * 1.08;
+      maxY = maxY * 1.08;
       if (!isFinite(maxY) || maxY <= 0) maxY = 1;
 
       var yMin = isDiff ? -maxY : 0;
@@ -310,11 +340,10 @@
         for (var c = 0; c < 3; c++) {
           var v = curveChannel(s, c);
           var refV = ref ? curveChannel(ref, c) : null;
-          var pk = Math.max.apply(null, v) || 1;
           var d = '';
           for (var i = 0; i < v.length; i++) {
             var lam = GRID.start + i * GRID.step;
-            var val = state.mode === 'norm' ? v[i] / pk : isDiff ? v[i] - refV[i] : v[i];
+            var val = isDiff ? v[i] - refV[i] : v[i];
             d += (i ? 'L' : 'M') + sx(lam).toFixed(1) + ',' + syc(val).toFixed(1);
           }
           if (isMain && !isDiff) {
@@ -375,8 +404,7 @@
           for (var i = 0; i < v.length; i++) peak = Math.max(peak, Math.abs(v[i]));
         });
         var maxY2;
-        if (state.mode === 'norm') maxY2 = 1;
-        else if (isDiff2) {
+        if (isDiff2) {
           maxY2 = 1e-6;
           vals.forEach(function (v) {
             for (var i = 0; i < v.length; i++) maxY2 = Math.max(maxY2, Math.abs(v[i] - refVals[i]));
@@ -411,11 +439,10 @@
         var cg2 = svgEl('g', { 'class': 'c-cmf-lines' });
         chosen.forEach(function (s) {
           var v = curveChannel(s, row);
-          var pk2 = Math.max.apply(null, v) || 1;
           var d = '';
           for (var i = 0; i < v.length; i++) {
             var lam = GRID.start + i * GRID.step;
-            var val = state.mode === 'norm' ? v[i] / pk2 : isDiff2 ? v[i] - refVals[i] : v[i];
+            var val = isDiff2 ? v[i] - refVals[i] : v[i];
             d += (i ? 'L' : 'M') + sx(lam).toFixed(1) + ',' + sy(val).toFixed(1);
           }
           cg2.appendChild(svgEl('path', {
@@ -453,9 +480,7 @@
     cap.textContent = (state.mode === 'diff'
       ? t('差值（相对 ' + (ref ? (lang === 'en' ? ref.en : ref.zh) : '') + '） · ',
         'Diff vs ' + (ref ? ref.en : '') + ' · ')
-      : state.mode === 'norm'
-        ? t('峰值归一化 · ', 'Peak-normalised · ')
-        : '') + encNote;
+      : '') + encNote;
 
     var read = root.querySelector('[data-curve-read]');
     if (hoverLam === null) {
@@ -508,7 +533,7 @@
     SETS.forEach(function (s) {
       var th = document.createElement('th');
       th.textContent = shortSet(s);
-      if (s.id === state.obs) th.className = 'is-col-on';
+      if (!activeDsObs && s.id === state.obs) th.className = 'is-col-on';
       hr.appendChild(th);
     });
     thead.appendChild(hr);
@@ -540,8 +565,9 @@
           td.className = 'c-cmf-cell ' + lvl;
           td.title = shortName(d) + ' @ ' + shortSet(s) + ': Δu′v′ ' + v.toFixed(5) + ' · ΔE₀₀ ' + ev.de00.toFixed(2);
         }
-        if (!state.custom && d.id === state.b && s.id === state.obs) td.classList.add('is-active');
+        if (!activeDsObs && !state.custom && d.id === state.b && s.id === state.obs) td.classList.add('is-active');
         td.addEventListener('click', function () {
+          activeDsObs = null;
           state.custom = false;
           state.b = d.id;
           state.obs = s.id;
@@ -584,10 +610,10 @@
 
     /* 把 CMF 三通道轮廓（x̄, ȳ, z̄）按统一峰值比例淡画在背景 */
     var bgCols = ['#d9534f', '#2e8b57', '#2b6cb0'];
+    var evalObs = activeObs();
     if (state.cmfbg) {
-      var bgIds = state.obs === state.cal ? [state.cal] : [state.cal, state.obs];
-      bgIds.forEach(function (id, n) {
-        var s = SET[id];
+      var bgSets = evalObs.id === state.cal ? [SET[state.cal]] : [SET[state.cal], evalObs];
+      bgSets.forEach(function (s, n) {
         if (!s) return;
         var peak = 1e-6;
         [s.x, s.y, s.z].forEach(function (arr) {
@@ -658,10 +684,10 @@
     var cap = root.querySelector('[data-spd-cap]');
     var bgNote = '';
     if (state.cmfbg) {
-      bgNote = state.cal === state.obs
+      bgNote = evalObs.id === state.cal
         ? t(' · 虚线为 ' + shortSet(SET[state.cal]) + ' x̄/ȳ/z̄', ' · dashed = ' + shortSet(SET[state.cal]) + ' x̄/ȳ/z̄')
-        : t(' · 长虚线 ' + shortSet(SET[state.cal]) + ' / 点线 ' + shortSet(SET[state.obs]) + ' x̄/ȳ/z̄',
-          ' · dashed ' + shortSet(SET[state.cal]) + ' / dotted ' + shortSet(SET[state.obs]) + ' x̄/ȳ/z̄');
+        : t(' · 长虚线 ' + shortSet(SET[state.cal]) + ' / 点线 ' + shortSet(evalObs) + ' x̄/ȳ/z̄',
+          ' · dashed ' + shortSet(SET[state.cal]) + ' / dotted ' + shortSet(evalObs) + ' x̄/ȳ/z̄');
     }
     cap.textContent = 'A ' + (lang === 'en' ? res.a.en : res.a.zh) + ' · B ' +
       (lang === 'en' ? (state.custom ? 'Custom Gaussian' : res.b.en) : (state.custom ? '自定义高斯' : res.b.zh)) +
@@ -725,8 +751,9 @@
     });
 
     /* 其他观察者下 B 相对 A 的落点（一眼看出跨观察者发散方向） */
+    var evalObs2 = activeObs();
     SETS.forEach(function (s) {
-      if (s.id === state.obs || s.id === state.cal) return;
+      if (s.id === evalObs2.id || s.id === state.cal) return;
       var ev = M.evaluate({
         a: res.chA, b: res.chB, cal: SET[state.cal], obs: s,
         target: res.targetXy, planckian: planckianFor(s), step: GRID.step
@@ -744,6 +771,45 @@
         svg.appendChild(dot);
       }
     });
+
+    /* 人群点云：整个人群在当前双屏 OMF 下的包围盒 + 95% 置信椭圆 */
+    var cloud = cloudRecords();
+    var cloudNote = '';
+    if (cloud && cloud.length) {
+      var cl = M.evaluateCloud({
+        a: res.chA, b: res.chB, cal: SET[state.cal], records: cloud,
+        target: res.targetXy, step: GRID.step
+      });
+      var cg = svgEl('g', { 'class': 'c-cmf-cloud' });
+      var shown = 0;
+      cl.points.forEach(function (p) {
+        if (Math.abs(p.du) > half || Math.abs(p.dv) > half) return;
+        shown++;
+        var d = svgEl('circle', {
+          cx: sx(p.du), cy: sy(p.dv), r: 2.1,
+          fill: '#3f5d7d', 'fill-opacity': 0.45, stroke: 'none'
+        });
+        var ttl = svgEl('title');
+        ttl.textContent = p.id + ' · Δu′v′ ' + p.duv.toFixed(5) + ' · ΔE₀₀ ' + p.de00.toFixed(2);
+        d.appendChild(ttl);
+        cg.appendChild(d);
+      });
+      if (cl.ellipse && cl.stats.n >= 3) {
+        cg.appendChild(svgEl('ellipse', {
+          cx: sx(cl.ellipse.cx), cy: sy(cl.ellipse.cy),
+          rx: Math.max(0, cl.ellipse.rx * pxPerUnit),
+          ry: Math.max(0, cl.ellipse.ry * pxPerUnit),
+          transform: 'rotate(' + (-cl.ellipse.angleDeg) + ' ' + sx(cl.ellipse.cx) + ' ' + sy(cl.ellipse.cy) + ')',
+          fill: 'none', stroke: '#2f4858', 'stroke-width': 1.3,
+          'stroke-dasharray': '5 4', 'stroke-opacity': 0.85
+        }));
+      }
+      svg.appendChild(cg);
+      cloudNote = t(
+        ' · 人群 N=' + cl.stats.n + '，视图内 ' + shown + '，中位 ' + cl.stats.p50.toFixed(4) + '，P95 ' + cl.stats.p95.toFixed(4),
+        ' · cloud N=' + cl.stats.n + ', ' + shown + ' in view, median ' + cl.stats.p50.toFixed(4) + ', P95 ' + cl.stats.p95.toFixed(4)
+      );
+    }
 
     /* 主箭头：A (0,0) → B (du, dv) */
     var clipped = Math.abs(du) > half || Math.abs(dv) > half;
@@ -771,7 +837,7 @@
     cap.textContent = t(
       '以 A 为原点（±' + half.toFixed(3) + '）· 虚线圆 0.003 / 0.006 · 彩点为其余观察者落点',
       'Centred at A (±' + half.toFixed(3) + ') · rings 0.003 / 0.006 · dots = other observers'
-    );
+    ) + cloudNote;
   }
 
   /* ---------------------------------------------- 高密度 OMF 结论条 + A/B 对照表 */
@@ -876,7 +942,7 @@
     if (!ccBox || !svg) return;
     var field = M.evaluateField({
       a: res.chA, b: res.chB,
-      cal: SET[state.cal], obs: SET[state.obs],
+      cal: SET[state.cal], obs: activeObs(),
       target: res.targetXy,
       step: GRID.step, adapt: state.adapt === 'vonkries'
     });
@@ -976,7 +1042,7 @@
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'c-cmf-wcard' +
-        (row.id === state.obs ? ' is-active' : '') +
+        (!activeDsObs && row.id === state.obs ? ' is-active' : '') +
         (row.id === state.cal ? ' is-cal' : '');
       btn.title = (lang === 'en' ? row.obs.en : row.obs.zh) +
         ' · A ' + row.srgbA.hex.toUpperCase() + ' / B ' + row.srgbB.hex.toUpperCase() +
@@ -1008,6 +1074,7 @@
       btn.appendChild(meta);
 
       btn.addEventListener('click', function () {
+        activeDsObs = null;
         state.obs = row.id;
         var obsSel = root.querySelector('[data-obs]');
         if (obsSel) obsSel.value = row.id;
@@ -1095,12 +1162,29 @@
       return { item: it, a: p[0], b: p[1], da: p[0] - refPt[0], db: p[1] - refPt[1] };
     });
 
+    /* 人群点云：把每条记录当成一个“观察者”跑同一套校准，再投影到当前 UCS 平面 */
+    var cloudPts = [];
+    var cloudRecs = cloudRecords();
+    if (cloudRecs && cloudRecs.length) {
+      var cmc = M.evaluateMultiCalCloud({
+        channels: ch, d65Spd: D65SPD, records: cloudRecs, refObs: refObs, step: GRID.step
+      });
+      cloudPts = cmc.items.map(function (it) {
+        var p = ucsProject(it.xyz, it.xyzD65, it.xy, mc.ref.xyz, refUv, space);
+        return { id: it.id, a: p[0], b: p[1], da: p[0] - refPt[0], db: p[1] - refPt[1], de00: it.de00 };
+      });
+    }
+
     /* 正方形画布：58 + 376 + 26 = 460，28 + 376 + 56 = 460 */
     clear(svg);
     var W = 460, H = 460, L = 58, R = 26, T = 28, B = 56;
     var size = 376;
     var maxDist = 0;
     pts.forEach(function (p) {
+      maxDist = Math.max(maxDist, Math.abs(p.da), Math.abs(p.db));
+    });
+    /* 点云也参与定标，否则人群稍一散开就被画到框外 */
+    cloudPts.forEach(function (p) {
       maxDist = Math.max(maxDist, Math.abs(p.da), Math.abs(p.db));
     });
     var targetSpan = Math.max(meta.minHalf, maxDist * 1.28);
@@ -1254,12 +1338,44 @@
       lb.setAttribute('fill', d.col);
     });
 
+    /* 点云散点 + 95% 置信椭圆（在 (a, b) 平面上求，再按像素比例画） */
+    var cloudNote = '';
+    if (cloudPts.length) {
+      var cg = svgEl('g', { 'class': 'c-cmf-cloud' });
+      cloudPts.forEach(function (p) {
+        var d = svgEl('circle', {
+          cx: sx(p.a), cy: sy(p.b), r: 2.1,
+          fill: '#3f5d7d', 'fill-opacity': 0.40, stroke: 'none'
+        });
+        var ttl = svgEl('title');
+        ttl.textContent = p.id + ' · ΔE₀₀ ' + p.de00.toFixed(2);
+        d.appendChild(ttl);
+        cg.appendChild(d);
+      });
+      var ab = cloudPts.map(function (p) { return [p.a, p.b]; });
+      var el = M.confidenceEllipse95(ab);
+      if (el && el.n >= 3) {
+        cg.appendChild(svgEl('ellipse', {
+          cx: sx(el.cx), cy: sy(el.cy),
+          rx: Math.max(0, el.rx * pxPerUnit), ry: Math.max(0, el.ry * pxPerUnit),
+          transform: 'rotate(' + (-el.angleDeg) + ' ' + sx(el.cx) + ' ' + sy(el.cy) + ')',
+          fill: 'none', stroke: '#2f4858', 'stroke-width': 1.3,
+          'stroke-dasharray': '5 4', 'stroke-opacity': 0.85
+        }));
+      }
+      svg.appendChild(cg);
+      cloudNote = t(
+        ' · 人群 N=' + cloudPts.length + '，P95 ' + (el ? el.p95.toFixed(meta.dec) : '—'),
+        ' · cloud N=' + cloudPts.length + ', P95 ' + (el ? el.p95.toFixed(meta.dec) : '—')
+      );
+    }
+
     var cap = root.querySelector('[data-mcal-cap]');
     if (cap) {
       cap.textContent = t(
         dispLabel + ' · 评估观察者 ' + shortSet(refObs) + ' · 等亮度 Y = 1 · 十字靶心 = 真实 D65 (' + refPt[0].toFixed(meta.dec) + ', ' + refPt[1].toFixed(meta.dec) + ') · 环距 ' + step.toFixed(meta.dec),
         dispLabel + ' · Eval ' + shortSet(refObs) + ' · Iso-luminance Y = 1 · Crosshair = true D65 (' + refPt[0].toFixed(meta.dec) + ', ' + refPt[1].toFixed(meta.dec) + ') · ring step ' + step.toFixed(meta.dec)
-      );
+      ) + cloudNote;
     }
 
     /* 右侧紧凑对照表（纯数值，大色块移至下方独立预览墙） */
@@ -1327,11 +1443,10 @@
       tblBox.appendChild(note);
     }
 
-    /* 下方独立大色块白点预览墙（最左 = 真实 D65，其余 = 各 CMF 校准结果，整排峰值归一防截断） */
+    /* 下方独立大色块白点预览墙（各 CMF 校准结果，整排峰值归一防截断；与评估观察者一致者即为参考白） */
     var wall = root.querySelector('[data-mcal-wall]');
     if (wall) {
       clear(wall);
-      var refHex = mc.ref.srgb ? mc.ref.srgb.hex : M.srgbPreview(mc.ref.xyz, 0.95).hex;
 
       function makeWallTile(opts) {
         var tile = document.createElement('div');
@@ -1371,15 +1486,6 @@
         return tile;
       }
 
-      /* 最左：真实 D65 参考白 */
-      wall.appendChild(makeWallTile({
-        extraClass: 'is-d65',
-        name: t('真实 D65', 'True D65'),
-        sub: t('参考白', 'Ref'),
-        hex: refHex,
-        title: t('真实 CIE D65 参考白 · ', 'True CIE D65 reference · ') + refHex.toUpperCase()
-      }));
-
       pts.forEach(function (p) {
         var it = p.item;
         var isRef = it.id === refObs.id;
@@ -1387,7 +1493,7 @@
           extraClass: isRef ? 'is-ref' : '',
           dotColor: COLORS[it.id] || '#888',
           name: shortSet(it.set),
-          sub: 'ΔE ' + it.de00.toFixed(2),
+          sub: isRef ? t('参考 · ΔE 0', 'Ref · ΔE 0') : 'ΔE ' + it.de00.toFixed(2),
           subClass: it.de00 >= 3 ? 'is-hi' : it.de00 >= 1.5 ? 'is-mid' : '',
           hex: it.srgb.hex,
           title: shortSet(it.set) + ' · ' + it.srgb.hex.toUpperCase() + ' · ΔE₀₀ ' + it.de00.toFixed(2) + ' · Δu′v′ ' + it.duv.toFixed(5)
@@ -1478,7 +1584,9 @@
     if (mcalUcsSel) mcalUcsSel.value = state.mcalUcs;
 
     calSel.addEventListener('change', function () { state.cal = calSel.value; apply(); });
-    obsSel.addEventListener('change', function () { state.obs = obsSel.value; apply(); });
+    obsSel.addEventListener('change', function () { activeDsObs = null; state.obs = obsSel.value; apply(); });
+    var resetInj = root.querySelector('[data-injected-reset]');
+    if (resetInj) resetInj.addEventListener('click', function () { activeDsObs = null; apply(); });
     if (diffBaseSel) diffBaseSel.addEventListener('change', function () { state.diffBase = diffBaseSel.value; apply(); });
     aSel.addEventListener('change', function () { state.a = aSel.value; apply(); });
     bSel.addEventListener('change', function () { state.b = bSel.value; apply(); });
@@ -1605,6 +1713,88 @@
       });
       sliders.appendChild(row);
     });
+
+    /* ---- 研究数据集控件 ---- */
+    /* 人群点云下拉：两处（双屏 Δu′v′ 与单屏 UCS）共用同一个 state.cloud */
+    Array.prototype.forEach.call(root.querySelectorAll('[data-cloud]'), function (sel) {
+      fillSelect(sel, ['none'].concat(DS_IDS), state.cloud, function (id) {
+        if (id === 'none') return t('关闭', 'Off');
+        return dsLabel(DS[id]);
+      });
+      sel.addEventListener('change', function () {
+        state.cloud = sel.value;
+        Array.prototype.forEach.call(root.querySelectorAll('[data-cloud]'), function (o) {
+          if (o !== sel) o.value = sel.value;
+        });
+        apply();
+      });
+    });
+
+    /* 标准观察者 / 研究数据集 二级模式 */
+    Array.prototype.forEach.call(root.querySelectorAll('[data-cmf-src] button'), function (btn) {
+      btn.addEventListener('click', function () {
+        state.cmfSrc = btn.getAttribute('data-src');
+        if (state.cmfSrc === 'dataset' && !DSDATA.length) return;
+        syncSeg();
+        applyDataset();
+        persist();
+      });
+    });
+
+    /* 数据集内部索引：检索、视场、年龄段、筛选、排序、快捷预设 */
+    var q = root.querySelector('[data-ds-q]');
+    if (q) {
+      q.value = state.dsQ;
+      var timer = null;
+      q.addEventListener('input', function () {
+        state.dsQ = q.value;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(function () { renderDsList(); drawDatasetCurves(); persist(); }, 120);
+      });
+    }
+    var fovSel = root.querySelector('[data-ds-fov]');
+    if (fovSel) {
+      fillSelect(fovSel, ['all'], state.dsFov, function (v) { return v === 'all' ? t('全部', 'All') : v; });
+      fovSel.addEventListener('change', function () { state.dsFov = fovSel.value; renderDsList(); drawDatasetCurves(); persist(); });
+    }
+    var ageSel = root.querySelector('[data-ds-age]');
+    if (ageSel) {
+      fillSelect(ageSel, ['all'], state.dsAge, function (v) { return v === 'all' ? t('全部', 'All') : v; });
+      ageSel.addEventListener('change', function () { state.dsAge = ageSel.value; renderDsList(); drawDatasetCurves(); persist(); });
+    }
+    var outSel = root.querySelector('[data-ds-out]');
+    if (outSel) {
+      outSel.value = state.dsOut;
+      outSel.addEventListener('change', function () { state.dsOut = outSel.value; renderDsList(); drawDatasetCurves(); persist(); });
+    }
+    var sortSel = root.querySelector('[data-ds-sort]');
+    if (sortSel) {
+      sortSel.value = state.dsSort;
+      sortSel.addEventListener('change', function () { state.dsSort = sortSel.value; renderDsList(); drawDatasetCurves(); persist(); });
+    }
+    var refSel = root.querySelector('[data-ds-ref]');
+    if (refSel) {
+      fillSelect(refSel, ['mean'].concat(SET_IDS), state.dsRef, function (v) {
+        if (v === 'mean') return t('数据集均值', 'Dataset mean');
+        return lang === 'en' ? SET[v].en : SET[v].zh;
+      });
+      refSel.addEventListener('change', function () { state.dsRef = refSel.value; drawDatasetCurves(); persist(); });
+    }
+    Array.prototype.forEach.call(root.querySelectorAll('[data-ds-preset]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var kind = btn.getAttribute('data-ds-preset');
+        var idx = DS_INDEX[state.ds];
+        if (!idx) return;
+        DS_TOUCHED[state.ds] = true;
+        if (kind === 'clear') state.dsPick = [];
+        else {
+          var want = (idx.summary.presets && idx.summary.presets[kind]) || [];
+          state.dsPick = want.slice(0, 4);
+        }
+        applyDataset();
+        persist();
+      });
+    });
   }
 
   function syncPicks() {
@@ -1626,6 +1816,23 @@
       }
     });
   }
+  function syncInjectedBar() {
+    var bar = root.querySelector('[data-injected-bar]');
+    if (!bar) return;
+    if (!activeDsObs) {
+      bar.hidden = true;
+      return;
+    }
+    var txt = root.querySelector('[data-injected-text]');
+    if (txt) {
+      txt.textContent = t(
+        '当前评估观察者：' + activeDsObs.dsTitle + ' · ' + activeDsObs.code + '（来自研究数据集）',
+        'Evaluating observer: ' + activeDsObs.dsTitle + ' · ' + activeDsObs.code + ' (from research dataset)'
+      );
+    }
+    bar.hidden = false;
+  }
+
   function syncSeg() {
     Array.prototype.forEach.call(root.querySelectorAll('[data-tab-nav] button[data-tab]'), function (b) {
       b.classList.toggle('is-on', b.getAttribute('data-tab') === state.tab);
@@ -1645,6 +1852,701 @@
     Array.prototype.forEach.call(root.querySelectorAll('[data-adapt-mode] button'), function (b) {
       b.classList.toggle('is-on', b.getAttribute('data-adapt') === state.adapt);
     });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-cmf-src] button'), function (b) {
+      b.classList.toggle('is-on', b.getAttribute('data-src') === state.cmfSrc);
+      b.disabled = b.getAttribute('data-src') === 'dataset' && !DSDATA.length;
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-ds-tabs] [data-ds-id]'), function (b) {
+      b.classList.toggle('is-on', b.getAttribute('data-ds-id') === state.ds);
+    });
+    var baseWrap = root.querySelector('[data-diff-base-wrap]');
+    var dsRefWrap = root.querySelector('[data-ds-ref-wrap]');
+    var isDiffMode = state.mode === 'diff';
+    var isDsMode = state.cmfSrc === 'dataset';
+    if (baseWrap) baseWrap.hidden = !isDiffMode || isDsMode;
+    if (dsRefWrap) dsRefWrap.hidden = !isDiffMode || !isDsMode;
+    syncInjectedBar();
+  }
+
+  /* ------------------------------------------------------ 研究数据集 */
+  function dsEntry() { return DS[state.ds] || DSDATA[0] || null; }
+  function dsLoaded() { return !!(DS_CACHE[state.ds] && DS_INDEX[state.ds]); }
+
+  /*
+   * 按需加载：同一个数据集只 fetch 一次，之后“CMF 预览”与 OMF 点云共用缓存。
+   * 失败时把错误留在 DS_ERR 里，由界面给出重试入口，禁止静默空白。
+   */
+  function ensureDataset(id, done) {
+    if (!id || !DSI) { if (done) done(null); return; }
+    if (DS_CACHE[id] && DS_INDEX[id]) { if (done) done(DS_INDEX[id]); return; }
+    var entry = DS[id];
+    if (!entry || !entry.url) { if (done) done(null); return; }
+    fetch(entry.url, { credentials: 'same-origin' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (json) {
+        DS_CACHE[id] = json;
+        DS_INDEX[id] = DSI.createIndex(json);
+        delete DS_ERR[id];
+        if (done) done(DS_INDEX[id]);
+      })
+      .catch(function (e) {
+        DS_ERR[id] = String(e && e.message ? e.message : e);
+        if (done) done(null);
+      });
+  }
+
+  function dsLabel(e) { return lang === 'en' ? e.en : e.zh; }
+  function dsShort(e) { return lang === 'en' ? (e.shortEn || e.en) : (e.shortZh || e.zh); }
+
+  /* 当前数据集的 1 nm 记录（供 OMF 点云复用；不带状态时返回 null） */
+  function cloudRecords() {
+    if (!state.cloud || state.cloud === 'none') return null;
+    var idx = DS_INDEX[state.cloud];
+    if (!idx) return null;
+    return idx.records.map(function (r) {
+      return DSI.resolve1nm(idx, r.id, M, GRID);
+    }).filter(Boolean);
+  }
+
+  function renderDsTabs() {
+    var box = root.querySelector('[data-ds-tabs]');
+    if (!box) return;
+    clear(box);
+    if (!DSDATA.length) {
+      var none = document.createElement('p');
+      none.className = 'c-cmf-ds-empty';
+      none.textContent = t('这个构建没有包含研究数据集。', 'This build ships no research datasets.');
+      box.appendChild(none);
+      return;
+    }
+    DSDATA.forEach(function (e) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'c-cmf-ds-tab' + (e.id === state.ds ? ' is-on' : '');
+      btn.setAttribute('data-ds-id', e.id);
+      btn.textContent = dsShort(e);
+      btn.addEventListener('click', function () {
+        state.ds = e.id;
+        state.dsFov = 'all';
+        state.dsAge = 'all';
+        state.dsQ = '';
+        state.dsOut = 'all';
+        DS_TOUCHED[e.id] = false;
+        var q = root.querySelector('[data-ds-q]');
+        if (q) q.value = '';
+        var fovSel = root.querySelector('[data-ds-fov]');
+        if (fovSel) fovSel.value = 'all';
+        var ageSel = root.querySelector('[data-ds-age]');
+        if (ageSel) ageSel.value = 'all';
+        var outSel = root.querySelector('[data-ds-out]');
+        if (outSel) outSel.value = 'all';
+        state.dsPick = (e.defaultPicks || []).slice(0, 4);
+        renderDsTabs();
+        applyDataset();
+        persist();
+      });
+      box.appendChild(btn);
+    });
+  }
+
+  function renderDsMeta() {
+    var el = root.querySelector('[data-ds-meta]');
+    if (!el) return;
+    var e = dsEntry();
+    if (!e) { el.textContent = ''; return; }
+    var bits = [];
+    bits.push((e.count || 0) + t(' 条', ' records'));
+    if (e.fovs && e.fovs.length) bits.push(e.fovs.join(' / '));
+    if (e.doi) bits.push('DOI ' + e.doi);
+    if (e.license) bits.push(e.license);
+    el.textContent = dsLabel(e) + ' · ' + bits.join(' · ');
+    el.title = lang === 'en' ? (e.sourceEn || '') : (e.sourceZh || '');
+  }
+
+  function dsFilter() {
+    return {
+      q: state.dsQ,
+      fov: state.dsFov,
+      ageBucket: state.dsAge,
+      outlier: state.dsOut,
+      sort: state.dsSort
+    };
+  }
+
+  function renderDsList() {
+    var list = root.querySelector('[data-ds-list]');
+    var countEl = root.querySelector('[data-ds-count]');
+    if (!list) return;
+    clear(list);
+    var e = dsEntry();
+    var idx = DS_INDEX[state.ds];
+
+    if (!e) {
+      list.appendChild(document.createTextNode(t('没有可用数据集', 'No dataset available')));
+      if (countEl) countEl.textContent = '';
+      return;
+    }
+    if (!idx) {
+      var li = document.createElement('li');
+      li.className = 'c-cmf-ds-state';
+      if (DS_ERR[state.ds]) {
+        li.textContent = t('加载失败：', 'Load failed: ') + DS_ERR[state.ds];
+        var retry = document.createElement('button');
+        retry.type = 'button';
+        retry.textContent = t('重试', 'Retry');
+        retry.addEventListener('click', function () { ensureDataset(state.ds, applyDataset); });
+        li.appendChild(retry);
+      } else {
+        li.textContent = t('正在加载…', 'Loading…');
+      }
+      list.appendChild(li);
+      if (countEl) countEl.textContent = '';
+      return;
+    }
+
+    var res = DSI.query(idx, dsFilter());
+    if (countEl) {
+      countEl.textContent = t(
+        '命中 ' + res.matched + ' / ' + res.total + ' 条',
+        res.matched + ' / ' + res.total + ' matched'
+      );
+    }
+
+    res.items.forEach(function (r) {
+      var li = document.createElement('li');
+      li.className = 'c-cmf-ds-item';
+      var on = state.dsPick.indexOf(r.id) >= 0;
+      if (on) li.classList.add('is-picked');
+
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = on;
+      cb.setAttribute('aria-label', r.code);
+      cb.addEventListener('change', function () { toggleDsPick(r.id, cb.checked); });
+
+      var main = document.createElement('button');
+      main.type = 'button';
+      main.className = 'c-cmf-ds-main';
+      main.setAttribute('data-ds-pick', r.id);
+      var name = document.createElement('span');
+      name.className = 'c-cmf-ds-code';
+      name.textContent = r.code;
+      var sub = document.createElement('span');
+      sub.className = 'c-cmf-ds-sub';
+      sub.textContent = (r.age ? r.age + t(' 岁', 'y') + ' · ' : '') + r.fov +
+        ' · Δ ' + fmt(r.metrics.d65Duv, 4);
+      main.appendChild(name);
+      main.appendChild(sub);
+      main.addEventListener('click', function () { toggleDsPick(r.id); });
+
+      var send = document.createElement('button');
+      send.type = 'button';
+      send.className = 'c-cmf-ds-send';
+      send.title = t('送入 OMF 模拟', 'Send to OMF simulation');
+      send.textContent = '↗';
+      send.addEventListener('click', function () { sendToOmf(r.id); });
+
+      li.appendChild(cb);
+      li.appendChild(main);
+      li.appendChild(send);
+      list.appendChild(li);
+    });
+  }
+
+  function toggleDsPick(id, force) {
+    DS_TOUCHED[state.ds] = true;
+    var on = state.dsPick.indexOf(id) >= 0;
+    var want = force === undefined ? !on : !!force;
+    if (want && !on) {
+      state.dsPick = state.dsPick.concat([id]).slice(-4);
+    } else if (!want && on) {
+      state.dsPick = state.dsPick.filter(function (x) { return x !== id; });
+    }
+    applyDataset();
+    persist();
+  }
+
+  /*
+   * 「送入 OMF 模拟」：将当前个体设为 Section 1 的临时评估观察者（activeDsObs），
+   * 不污染全局 SETS / 矩阵 / 白条 / 单屏多 CMF 列表，也不写入不可持久化的 URL。
+   */
+  function sendToOmf(id) {
+    var idx = DS_INDEX[state.ds];
+    if (!idx) return;
+    var one = DSI.resolve1nm(idx, id, M, GRID);
+    if (!one) return;
+    var rec = idx.byId[id];
+    var e = dsEntry();
+    var dsTitle = e ? dsLabel(e) : state.ds;
+    var lbl = dsTitle + ' · ' + rec.code;
+    activeDsObs = {
+      id: 'ds-' + id,
+      zh: lbl,
+      en: lbl,
+      dsTitle: dsTitle,
+      code: rec.code,
+      fov: rec.fov,
+      year: '',
+      source: e ? e.sourceZh : '',
+      sourceEn: e ? e.sourceEn : '',
+      fromDataset: state.ds,
+      x: one.x, y: one.y, z: one.z
+    };
+    state.tab = 'omf';
+    syncSeg();
+    apply();
+  }
+
+  /* 当前数据集在「差值」模式下要减掉的参考曲线（数据集均值或某套标准观察者） */
+  function dsRefCurve(ds) {
+    var g = ds.meta.grid;
+    if (state.dsRef === 'mean') return ds.summary.mean;
+    var s = SET[state.dsRef];
+    if (!s) return ds.summary.mean;
+    return M.resampleCmf(s, GRID, g);
+  }
+
+  var PICK_COLORS = ['#7b3fbf', '#0e7c86', '#c2410c', '#4d7c0f'];
+
+  function renderDsLegend(picks) {
+    var box = root.querySelector('[data-ds-legend]');
+    if (!box) return;
+    clear(box);
+    if (!picks.length) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    var lbl = document.createElement('span');
+    lbl.className = 'c-cmf-ds-leglbl';
+    lbl.textContent = t('勾选个体：', 'Picked:');
+    box.appendChild(lbl);
+    picks.forEach(function (p, pi) {
+      var color = PICK_COLORS[pi % PICK_COLORS.length];
+      var dash = OBS_DASHES[pi % OBS_DASHES.length];
+      var item = document.createElement('span');
+      item.className = 'c-cmf-ds-legitem';
+      var lineSvg = svgEl('svg', { viewBox: '0 0 22 10', width: '22', height: '10', 'aria-hidden': 'true' });
+      var attrs = { x1: 1, y1: 5, x2: 21, y2: 5, stroke: color, 'stroke-width': 1.8 };
+      if (dash) attrs['stroke-dasharray'] = dash;
+      lineSvg.appendChild(svgEl('line', attrs));
+      item.appendChild(lineSvg);
+      item.appendChild(document.createTextNode(p.rec.code));
+      box.appendChild(item);
+    });
+  }
+
+  function drawDsYGrid(gg, L, W, R, sy, yMin, yMax, isDiff, isSplit) {
+    var hasNeg = yMin < -1e-4;
+    var span = Math.max(Math.abs(yMax), Math.abs(yMin));
+    var dec = span < 0.08 ? 3 : 2;
+    var fmtTick = function (yv) { return Math.abs(yv) < 1e-6 ? '0' : (isDiff ? signed(yv, dec) : fmt(yv, dec)); };
+    var ticks;
+    if (isSplit) {
+      if (!hasNeg) ticks = [0, yMax * 0.5, yMax];
+      else {
+        ticks = [yMin, 0];
+        if (yMax > 1e-6) ticks.push(yMax);
+      }
+    } else {
+      if (!hasNeg) ticks = [0, yMax * 0.25, yMax * 0.5, yMax * 0.75, yMax];
+      else {
+        ticks = [];
+        if (sy(yMin) - sy(0) >= 34) ticks.push(yMin, yMin * 0.5);
+        else ticks.push(yMin);
+        ticks.push(0);
+        if (sy(0) - sy(yMax) >= 85) ticks.push(yMax * 0.5, yMax);
+        else if (yMax > 1e-6) ticks.push(yMax);
+      }
+    }
+    var ly = ticks.map(function (yv) { return sy(yv) + 4; });
+    if (hasNeg) {
+      for (var ti = 1; ti < ly.length; ti++) {
+        if (ly[ti - 1] - ly[ti] < 11) {
+          var mid = (ly[ti - 1] + ly[ti]) * 0.5;
+          ly[ti - 1] = mid + 5.5;
+          ly[ti] = mid - 5.5;
+        }
+      }
+    }
+    ticks.forEach(function (yv, idx) {
+      gg.appendChild(svgEl('line', { x1: L, y1: sy(yv), x2: W - R, y2: sy(yv) }));
+      var lb = label(gg, L - 8, ly[idx], fmtTick(yv), 'end');
+      lb.setAttribute('class', 'c-cmf-tick');
+    });
+    if (hasNeg) {
+      gg.appendChild(svgEl('line', { x1: L, y1: sy(0), x2: W - R, y2: sy(0), 'class': 'c-cmf-zero' }));
+    }
+  }
+
+  /*
+   * 研究数据集曲线：均值实线 + P5–P95 浅色包络带 + 勾选个体的彩色线。
+   * 支持合图（360 px）与分通道（430 px）两种布局；绝对值模式下若有负瓣同样自动下探 yMin 并画 y=0 虚线。
+   */
+  function drawDatasetCurves() {
+    var svg = root.querySelector('.c-cmf-curves--ds');
+    var cap = root.querySelector('[data-ds-cap]');
+    var read = root.querySelector('[data-ds-read]');
+    if (!svg) return;
+    clear(svg);
+    var ds = DS_CACHE[state.ds];
+    if (!ds) {
+      svg.setAttribute('viewBox', '0 0 760 360');
+      var msg = label(svg, 380, 180, DS_ERR[state.ds]
+        ? t('加载失败，请在上方列表重试', 'Load failed — retry from the list')
+        : t('正在加载…', 'Loading…'), 'middle');
+      msg.setAttribute('class', 'c-cmf-tick');
+      renderDsLegend([]);
+      if (cap) cap.textContent = '';
+      if (read) read.textContent = '';
+      return;
+    }
+
+    var g = ds.meta.grid;
+    var W = 760, L = 48, R = 16, T = 18;
+    var x0 = g.start, x1 = g.end;
+    function sx(lam) { return L + (lam - x0) / (x1 - x0) * (W - L - R); }
+    var names = ['x̄', 'ȳ', 'z̄'];
+    var isDiff = state.mode === 'diff';
+    var isSplit = state.layout === 'split';
+    var ref = dsRefCurve(ds);
+    var refArr = [ref.x, ref.y, ref.z];
+    var sum = ds.summary;
+    var sumArr = [sum.mean.x, sum.mean.y, sum.mean.z];
+    var loArr = [sum.p05.x, sum.p05.y, sum.p05.z];
+    var hiArr = [sum.p95.x, sum.p95.y, sum.p95.z];
+
+    var picks = state.dsPick.map(function (id) {
+      var r = ds.records.find(function (x) { return x.id === id; });
+      return r ? { rec: r, arr: [r.x, r.y, r.z] } : null;
+    }).filter(Boolean);
+
+    renderDsLegend(picks);
+
+    if (!isSplit) {
+      var Hc = 360, B = 50;
+      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + Hc);
+      var plotH = Hc - T - B;
+      var maxY = 0, minY = 0;
+      for (var c = 0; c < 3; c++) {
+        for (var i = 0; i < g.count; i++) {
+          var vals = [sumArr[c][i], loArr[c][i], hiArr[c][i]];
+          picks.forEach(function (p) { vals.push(p.arr[c][i]); });
+          vals.forEach(function (v) {
+            var y = isDiff ? v - refArr[c][i] : v;
+            if (y > maxY) maxY = y;
+            if (y < minY) minY = y;
+          });
+        }
+      }
+      if (maxY > 0) maxY *= 1.08;
+      if (minY < 0) minY *= 1.08;
+      if (!isFinite(maxY) || !isFinite(minY) || (maxY - minY) < 1e-6) { maxY = 1; minY = 0; }
+      var yMax = maxY;
+      var yMin = isDiff ? minY : (minY < -1e-4 ? minY : 0);
+      function sy(v) { return T + (yMax - v) / (yMax - yMin) * plotH; }
+
+      var gg = svgEl('g', { 'class': 'c-cmf-grid' });
+      drawDsYGrid(gg, L, W, R, sy, yMin, yMax, isDiff, false);
+      [400, 450, 500, 550, 600, 650, 700, 750].forEach(function (lam) {
+        gg.appendChild(svgEl('line', { x1: sx(lam), y1: T, x2: sx(lam), y2: T + plotH }));
+      });
+      svg.appendChild(gg);
+
+      /* P5–P95 包络带：先画带，再画均值线，保证均值始终在上层 */
+      var bandG = svgEl('g', { 'class': 'c-cmf-band' });
+      for (var ch = 0; ch < 3; ch++) {
+        var up = '', down = '';
+        for (var k = 0; k < g.count; k++) {
+          var lam = g.start + k * g.step;
+          var vHi = isDiff ? hiArr[ch][k] - refArr[ch][k] : hiArr[ch][k];
+          up += (k ? 'L' : 'M') + sx(lam).toFixed(1) + ',' + sy(vHi).toFixed(1);
+        }
+        for (var k2 = g.count - 1; k2 >= 0; k2--) {
+          var lam2 = g.start + k2 * g.step;
+          var vLo = isDiff ? loArr[ch][k2] - refArr[ch][k2] : loArr[ch][k2];
+          down += 'L' + sx(lam2).toFixed(1) + ',' + sy(vLo).toFixed(1);
+        }
+        bandG.appendChild(svgEl('path', {
+          d: up + down + 'Z', fill: CH_COLORS[ch], 'fill-opacity': 0.10, stroke: 'none'
+        }));
+      }
+      svg.appendChild(bandG);
+
+      var lineG = svgEl('g', { 'class': 'c-cmf-lines' });
+      for (var c2 = 0; c2 < 3; c2++) {
+        var d = '';
+        for (var i2 = 0; i2 < g.count; i2++) {
+          var lam3 = g.start + i2 * g.step;
+          var yv2 = isDiff ? sumArr[c2][i2] - refArr[c2][i2] : sumArr[c2][i2];
+          d += (i2 ? 'L' : 'M') + sx(lam3).toFixed(1) + ',' + sy(yv2).toFixed(1);
+        }
+        lineG.appendChild(svgEl('path', {
+          d: d, fill: 'none', stroke: CH_COLORS[c2], 'stroke-width': 2.1, 'stroke-opacity': 0.96,
+          'stroke-linejoin': 'round'
+        }));
+      }
+
+      /* 个体线：用冷暖强调色与线型区分，最多 4 条 */
+      picks.forEach(function (p, pi) {
+        var color = PICK_COLORS[pi % PICK_COLORS.length];
+        var dash = OBS_DASHES[pi % OBS_DASHES.length];
+        for (var c3 = 0; c3 < 3; c3++) {
+          var dd = '';
+          for (var i3 = 0; i3 < g.count; i3++) {
+            var lam4 = g.start + i3 * g.step;
+            var yv3 = isDiff ? p.arr[c3][i3] - refArr[c3][i3] : p.arr[c3][i3];
+            dd += (i3 ? 'L' : 'M') + sx(lam4).toFixed(1) + ',' + sy(yv3).toFixed(1);
+          }
+          var attrs = {
+            d: dd, fill: 'none', stroke: color, 'stroke-width': 1.45,
+            'stroke-opacity': 0.9, 'stroke-linejoin': 'round'
+          };
+          if (dash) attrs['stroke-dasharray'] = dash;
+          lineG.appendChild(svgEl('path', attrs));
+        }
+      });
+      svg.appendChild(lineG);
+
+      var lg = svgEl('g', { 'class': 'c-cmf-axis' });
+      for (var c4 = 0; c4 < 3; c4++) {
+        var lx = W - R - 135 + c4 * 46;
+        lg.appendChild(svgEl('line', { x1: lx, y1: T + 10, x2: lx + 14, y2: T + 10, stroke: CH_COLORS[c4], 'stroke-width': 2.4 }));
+        var tl = label(lg, lx + 18, T + 14, names[c4], 'start');
+        tl.setAttribute('fill', CH_COLORS[c4]);
+        tl.setAttribute('font-weight', '600');
+      }
+      svg.appendChild(lg);
+
+      addSpectrumBar(svg, L, T + plotH + 4, W - L - R, 6);
+      var ax = svgEl('g', { 'class': 'c-cmf-axis' });
+      [400, 450, 500, 550, 600, 650, 700, 750].forEach(function (lam5) {
+        label(ax, sx(lam5), T + plotH + 25, String(lam5), 'middle');
+      });
+      label(ax, L + (W - L - R) / 2, Hc - 6, t('波长（nm）', 'Wavelength (nm)'), 'middle')
+        .setAttribute('class', 'c-cmf-axisname');
+      svg.appendChild(ax);
+
+      if (hoverLam !== null) {
+        svg.appendChild(svgEl('line', { x1: sx(hoverLam), y1: T, x2: sx(hoverLam), y2: T + plotH, 'class': 'c-cmf-hoverline' }));
+      }
+    } else {
+      /* ---------------- 分通道模式：x̄ / ȳ / z̄ 三行独立纵轴 ---------------- */
+      var H = 430, B2 = 42, GAP = 28;
+      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+      var rowH = (H - T - B2 - 2 * GAP) / 3;
+
+      for (var row = 0; row < 3; row++) {
+        var top = T + row * (rowH + GAP);
+        var rMax = 0, rMin = 0;
+        for (var i4 = 0; i4 < g.count; i4++) {
+          var rVals = [sumArr[row][i4], loArr[row][i4], hiArr[row][i4]];
+          picks.forEach(function (p) { rVals.push(p.arr[row][i4]); });
+          rVals.forEach(function (v) {
+            var y = isDiff ? v - refArr[row][i4] : v;
+            if (y > rMax) rMax = y;
+            if (y < rMin) rMin = y;
+          });
+        }
+        if (rMax > 0) rMax *= 1.08;
+        if (rMin < 0) rMin *= 1.08;
+        if (!isFinite(rMax) || !isFinite(rMin) || (rMax - rMin) < 1e-6) { rMax = 1; rMin = 0; }
+        var ryMax = rMax;
+        var ryMin = isDiff ? rMin : (rMin < -1e-4 ? rMin : 0);
+        function syRow(v) { return top + (ryMax - v) / (ryMax - ryMin) * rowH; }
+
+        var g2 = svgEl('g', { 'class': 'c-cmf-grid' });
+        drawDsYGrid(g2, L, W, R, syRow, ryMin, ryMax, isDiff, true);
+        [400, 450, 500, 550, 600, 650, 700, 750].forEach(function (lam6) {
+          g2.appendChild(svgEl('line', { x1: sx(lam6), y1: top, x2: sx(lam6), y2: top + rowH }));
+        });
+        svg.appendChild(g2);
+
+        var tg = svgEl('g', { 'class': 'c-cmf-axis' });
+        label(tg, L - 30, top + 10, names[row], 'start').setAttribute('class', 'c-cmf-rowname');
+        svg.appendChild(tg);
+
+        /* 该通道 P5–P95 包络带 */
+        var upR = '', downR = '';
+        for (var kr = 0; kr < g.count; kr++) {
+          var lamR = g.start + kr * g.step;
+          var vHiR = isDiff ? hiArr[row][kr] - refArr[row][kr] : hiArr[row][kr];
+          upR += (kr ? 'L' : 'M') + sx(lamR).toFixed(1) + ',' + syRow(vHiR).toFixed(1);
+        }
+        for (var kr2 = g.count - 1; kr2 >= 0; kr2--) {
+          var lamR2 = g.start + kr2 * g.step;
+          var vLoR = isDiff ? loArr[row][kr2] - refArr[row][kr2] : loArr[row][kr2];
+          downR += 'L' + sx(lamR2).toFixed(1) + ',' + syRow(vLoR).toFixed(1);
+        }
+        var bandR = svgEl('g', { 'class': 'c-cmf-band' });
+        bandR.appendChild(svgEl('path', {
+          d: upR + downR + 'Z', fill: CH_COLORS[row], 'fill-opacity': 0.14, stroke: 'none'
+        }));
+        svg.appendChild(bandR);
+
+        /* 该通道均值线 + 勾选个体线 */
+        var linesR = svgEl('g', { 'class': 'c-cmf-lines' });
+        var dMean = '';
+        for (var ir = 0; ir < g.count; ir++) {
+          var lamM = g.start + ir * g.step;
+          var yM = isDiff ? sumArr[row][ir] - refArr[row][ir] : sumArr[row][ir];
+          dMean += (ir ? 'L' : 'M') + sx(lamM).toFixed(1) + ',' + syRow(yM).toFixed(1);
+        }
+        linesR.appendChild(svgEl('path', {
+          d: dMean, fill: 'none', stroke: CH_COLORS[row], 'stroke-width': 2.1, 'stroke-opacity': 0.96,
+          'stroke-linejoin': 'round'
+        }));
+
+        picks.forEach(function (p, pi) {
+          var color = PICK_COLORS[pi % PICK_COLORS.length];
+          var dash = OBS_DASHES[pi % OBS_DASHES.length];
+          var ddR = '';
+          for (var ip = 0; ip < g.count; ip++) {
+            var lamP = g.start + ip * g.step;
+            var yP = isDiff ? p.arr[row][ip] - refArr[row][ip] : p.arr[row][ip];
+            ddR += (ip ? 'L' : 'M') + sx(lamP).toFixed(1) + ',' + syRow(yP).toFixed(1);
+          }
+          var attrsR = {
+            d: ddR, fill: 'none', stroke: color, 'stroke-width': 1.45,
+            'stroke-opacity': 0.9, 'stroke-linejoin': 'round'
+          };
+          if (dash) attrsR['stroke-dasharray'] = dash;
+          linesR.appendChild(svgEl('path', attrsR));
+        });
+        svg.appendChild(linesR);
+
+        if (hoverLam !== null) {
+          svg.appendChild(svgEl('line', { x1: sx(hoverLam), y1: top, x2: sx(hoverLam), y2: top + rowH, 'class': 'c-cmf-hoverline' }));
+        }
+
+        if (row === 2) {
+          var ax2 = svgEl('g', { 'class': 'c-cmf-axis' });
+          [400, 450, 500, 550, 600, 650, 700, 750].forEach(function (lam7) {
+            label(ax2, sx(lam7), top + rowH + 18, String(lam7), 'middle');
+          });
+          label(ax2, L + (W - L - R) / 2, H - 6, t('波长（nm）', 'Wavelength (nm)'), 'middle')
+            .setAttribute('class', 'c-cmf-axisname');
+          svg.appendChild(ax2);
+        }
+      }
+    }
+
+    if (cap) {
+      var baseNote = isSplit
+        ? t('分通道显示 · 浅色带 = P5–P95 人群分布 · 实线 = 数据集均值 · 彩色线 = 勾选个体',
+          'Split by channel · shaded band = P5–P95 spread · solid = dataset mean · coloured lines = picked observers')
+        : t('浅色带 = P5–P95 人群分布 · 实线 = 数据集均值 · 彩色线 = 勾选个体',
+          'Shaded band = P5–P95 spread · solid = dataset mean · coloured lines = picked observers');
+      cap.textContent = baseNote + (isDiff
+        ? t(' · 相对' + (state.dsRef === 'mean' ? '数据集均值' : ' ' + (SET[state.dsRef] ? SET[state.dsRef].zh : state.dsRef)) + ' 的差值',
+          ' · difference against ' + (state.dsRef === 'mean' ? 'the mean' : (SET[state.dsRef] ? SET[state.dsRef].en : state.dsRef)))
+        : '');
+    }
+    if (read) {
+      read.textContent = hoverLam === null ? '' : datasetReadout(ds, hoverLam, isDiff, refArr, sumArr, picks);
+    }
+  }
+
+  /* 悬停读数：某个波长上均值、P5–P95 与勾选个体的对应值 */
+  function datasetReadout(ds, lam, isDiff, refArr, sumArr, picks) {
+    var g = ds.meta.grid;
+    var k = Math.round((lam - g.start) / g.step);
+    if (k < 0 || k >= g.count) return '';
+    var snapLam = g.start + k * g.step;
+    var parts = [snapLam + ' nm'];
+    var names = ['x̄', 'ȳ', 'z̄'];
+    var keys = ['x', 'y', 'z'];
+    var fmtVal = isDiff ? signed : fmt;
+    for (var c = 0; c < 3; c++) {
+      var refV = isDiff ? refArr[c][k] : 0;
+      var m = sumArr[c][k] - refV;
+      var p05 = ds.summary.p05[keys[c]][k] - refV;
+      var p95 = ds.summary.p95[keys[c]][k] - refV;
+      parts.push(names[c] + ' ' + fmtVal(m, 4) +
+        ' [' + fmtVal(p05, 4) + '–' + fmtVal(p95, 4) + ']');
+    }
+    var head = parts.join(' · ');
+    if (!picks || !picks.length) return head;
+    var pickParts = picks.map(function (p) {
+      var vals = [0, 1, 2].map(function (c2) {
+        var pv = p.arr[c2][k] - (isDiff ? refArr[c2][k] : 0);
+        return names[c2] + ' ' + fmtVal(pv, 4);
+      }).join(' ');
+      return p.rec.code + ': ' + vals;
+    });
+    return head + '　|　' + pickParts.join('　|　');
+  }
+
+  /* 数据集模式的整块重绘（筛选/勾选/切换时调用，不重算 OMF） */
+  function applyDataset() {
+    var e = dsEntry();
+    var panel = root.querySelector('[data-ds-panel]');
+    var stdFig = root.querySelector('[data-std-fig]');
+    var picks = root.querySelector('[data-picks]');
+    var baseWrap = root.querySelector('[data-diff-base-wrap]');
+    var dsRefWrap = root.querySelector('[data-ds-ref-wrap]');
+    var isDs = state.cmfSrc === 'dataset';
+    var isDiff = state.mode === 'diff';
+
+    var stdRead = root.querySelector('[data-curve-read]');
+    if (picks) picks.hidden = isDs;
+    if (stdRead) stdRead.hidden = isDs;
+    if (baseWrap) baseWrap.hidden = !isDiff || isDs;
+    if (dsRefWrap) dsRefWrap.hidden = !isDiff || !isDs;
+    if (panel) panel.hidden = !isDs;
+    if (stdFig) stdFig.hidden = isDs;
+
+    if (!isDs) {
+      drawCurves();
+      return;
+    }
+
+    renderDsTabs();
+    renderDsMeta();
+    renderDsList();
+
+    if (!e) {
+      drawDatasetCurves();
+      return;
+    }
+    /* 仅在首次加载（用户未主动清空或勾选过）时填入默认代表样本 */
+    if (!DS_TOUCHED[state.ds] && !state.dsPick.length) {
+      state.dsPick = (e.defaultPicks || []).slice(0, 4);
+    }
+    ensureDataset(state.ds, function () {
+      renderDsList();
+      drawDatasetCurves();
+      var fovSel = root.querySelector('[data-ds-fov]');
+      var idx = DS_INDEX[state.ds];
+      if (fovSel && idx) {
+        var fovOpts = ['all'].concat(idx.facets.fov);
+        if (fovOpts.indexOf(state.dsFov) < 0) state.dsFov = 'all';
+        fillSelect(fovSel, fovOpts, state.dsFov,
+          function (v) { return v === 'all' ? t('全部', 'All') : v; });
+      }
+      var ageSel = root.querySelector('[data-ds-age]');
+      if (ageSel && idx) {
+        var ageOpts = ['all'].concat(idx.facets.ageBuckets);
+        if (ageOpts.indexOf(state.dsAge) < 0) state.dsAge = 'all';
+        fillSelect(ageSel, ageOpts, state.dsAge,
+          function (v) { return v === 'all' ? t('全部', 'All') : v; });
+      }
+      var outSel = root.querySelector('[data-ds-out]');
+      if (outSel) outSel.value = state.dsOut;
+      var sortSel = root.querySelector('[data-ds-sort]');
+      if (sortSel) sortSel.value = state.dsSort;
+      var refSel = root.querySelector('[data-ds-ref]');
+      if (refSel) {
+        var opts = ['mean'].concat(SET_IDS);
+        fillSelect(refSel, opts, state.dsRef, function (v) {
+          if (v === 'mean') return t('数据集均值', 'Dataset mean');
+          return lang === 'en' ? SET[v].en : SET[v].zh;
+        });
+      }
+    });
   }
 
   /* ------------------------------------------------------------ 主循环 */
@@ -1654,7 +2556,6 @@
     var res = read();
     var bSel = root.querySelector('[data-b]');
     if (bSel) bSel.disabled = !!state.custom;
-    drawCurves();
     drawSpd(res);
     drawZoom(res);
     drawWhiteStrip(res);
@@ -1662,29 +2563,40 @@
     drawField(res);
     drawMultiCal();
     drawMatrix(res);
+    /* 点云数据集按需加载；加载完成后重画一次，避免首帧空白 */
+    if (state.cloud && state.cloud !== 'none' && !DS_INDEX[state.cloud]) {
+      ensureDataset(state.cloud, function () { apply(); });
+    }
+    applyDataset();
     persist();
   }
 
-  /* 悬停读数 */
+  /* 悬停读数：标准观察者与数据集两套曲线共用同一个 hoverLam */
   (function bindHover() {
-    var svg = root.querySelector('.c-cmf-curves');
-    svg.addEventListener('mousemove', function (ev) {
-      var rect = svg.getBoundingClientRect();
-      var x = (ev.clientX - rect.left) / rect.width * 760;
-      var L = 48, R = 16;
-      if (x < L || x > 760 - R) { if (hoverLam !== null) { hoverLam = null; drawCurves(); } return; }
-      var lam = GRID.start + (x - L) / (760 - L - R) * (GRID.end - GRID.start);
-      hoverLam = Math.round(lam);
-      drawCurves();
-    });
-    svg.addEventListener('mouseleave', function () {
-      hoverLam = null;
-      drawCurves();
-    });
+    function bind(svg, redraw) {
+      if (!svg) return;
+      svg.addEventListener('mousemove', function (ev) {
+        var rect = svg.getBoundingClientRect();
+        var x = (ev.clientX - rect.left) / rect.width * 760;
+        var L = 48, R = 16;
+        if (x < L || x > 760 - R) { if (hoverLam !== null) { hoverLam = null; redraw(); } return; }
+        var lam = GRID.start + (x - L) / (760 - L - R) * (GRID.end - GRID.start);
+        hoverLam = Math.round(lam);
+        redraw();
+      });
+      svg.addEventListener('mouseleave', function () {
+        hoverLam = null;
+        redraw();
+      });
+    }
+    bind(root.querySelector('[data-std-fig] .c-cmf-curves'), drawCurves);
+    bind(root.querySelector('.c-cmf-curves--ds'), drawDatasetCurves);
   })();
 
   window.addEventListener('popstate', function () {
     if (!TS) return;
+    DS_TOUCHED = {};
+    activeDsObs = null;
     state = TS.parse(SCHEMA, window.location.search);
     buildControls();
     apply();

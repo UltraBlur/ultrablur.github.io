@@ -1,6 +1,9 @@
 {{ define "head_resources" }}
 {{ $css := resources.Get "css/colour.css" | minify | fingerprint }}
 <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+{{/* colour-codec.js 的 HLG 公式取自 hlg-ootf.js，必须先加载 */}}
+{{ $hlg := resources.Get "js/lib/hlg-ootf.js" | minify | fingerprint }}
+<script defer src="{{ $hlg.RelPermalink }}" integrity="{{ $hlg.Data.Integrity }}"></script>
 {{ $codec := resources.Get "js/lib/colour-codec.js" | minify | fingerprint }}
 <script defer src="{{ $codec.RelPermalink }}" integrity="{{ $codec.Data.Integrity }}"></script>
 {{ $js := resources.Get "js/tool-convert.js" | minify | fingerprint }}

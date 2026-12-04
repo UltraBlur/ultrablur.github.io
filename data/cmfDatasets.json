@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-04",
+  "datasets": [
+    {
+      "id": "ciepo06-age-fov",
+      "zh": "CIE 2006 年龄 × 视场生理模型",
+      "en": "CIE 2006 (CIE 170-1/170-2) Age × Field-size Grid",
+      "category": "physiological",
+      "fovs": [
+        "2°",
+        "4°",
+        "6°",
+        "10°"
+      ],
+      "count": 32,
+      "grid": {
+        "start": 380,
+        "end": 780,
+        "step": 1,
+        "count": 401
+      },
+      "license": "computed from published CIE 170-1:2006 / 170-2:2015 model equations",
+      "doi": "10.25039/TR.170-1.2006",
+      "sourceZh": "CIE 170-1:2006 与 170-2:2015 的晶状体年龄项与视场项；按 Asano, Fairchild & Blondé (2016, PLOS ONE) 的公开模型在“个体偏差 = 0”处求值",
+      "sourceEn": "CIE 170-1:2006 / 170-2:2015 age and field-size terms evaluated at zero individual deviation, following the published Asano, Fairchild & Blondé (2016, PLOS ONE) model",
+      "file": "cmf/datasets/ciepo06-age-fov.json",
+      "bytes": 347843,
+      "defaultPicks": [
+        "ciepo06-20-2",
+        "ciepo06-50-2",
+        "ciepo06-80-2"
+      ],
+      "facets": {
+        "fov": [
+          "2°",
+          "4°",
+          "6°",
+          "10°"
+        ],
+        "ageRange": [
+          20,
+          80
+        ],
+        "ageBuckets": [
+          "20-29",
+          "30-39",
+          "40-49",
+          "50+"
+        ],
+        "groups": [
+          "cie2006"
+        ]
+      },
+      "published": true,
+      "uniqueIndividuals": null,
+      "shortZh": "CIE 2006 年龄×视场",
+      "shortEn": "CIE 2006 age×field"
+    }
+  ]
+}

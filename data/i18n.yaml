@@ -43,6 +43,15 @@ zh:
   optSrgb: sRGB（分段）
   optCustom: 自定义 γ
   customGamma: γ 值
+  yAxisTitle: 纵轴
+  hlgGamma: 系统伽马
+  hlgBeta: 黑位 β
+  hlgFamily: 多峰值对比（100 / 400 / 1000 / 2000 / 4000 cd/m²）
+  hlgFamilyNote: 多峰值对比的各条曲线固定 L_B = 0，只比较峰值白对系统伽马的影响。
+  optRelLw: 相对亮度（L / L_w）
+  optAbsCd: 绝对亮度（cd/m²）
+  note5f: BT.2100 表 5 注 5f
+  note5g: BT.2100 表 5 注 5g
   eiHeading: 曝光指数（EI）
   hint: 表格可横向滚动。
   jump: 英文
@@ -97,6 +106,15 @@ en:
   optSrgb: sRGB (piecewise)
   optCustom: Custom γ
   customGamma: γ value
+  yAxisTitle: Vertical axis
+  hlgGamma: System gamma
+  hlgBeta: Black-level β
+  hlgFamily: Compare peak whites (100 / 400 / 1000 / 2000 / 4000 cd/m²)
+  hlgFamilyNote: Family curves fix L_B = 0 and compare only how peak white changes the system gamma.
+  optRelLw: Relative (L / L_w)
+  optAbsCd: Absolute (cd/m²)
+  note5f: BT.2100 Table 5, Note 5f
+  note5g: BT.2100 Table 5, Note 5g
   eiHeading: Exposure index (EI)
   hint: Scroll the table horizontally.
   jump: 中文

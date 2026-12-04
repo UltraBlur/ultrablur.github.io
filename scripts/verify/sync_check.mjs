@@ -149,6 +149,38 @@ expect('CMF 与显示 SPD 的波长网格一致',
 expect('公开 CMF 数据不含 Apple 观察者', !/apple/i.test(read('data/cmf.json')));
 expect('CMF 页面不重复实现积分与矩阵', !/function integrate\(/.test(cmfJs) && !/function inv3\(/.test(cmfJs));
 
+/* 观察者研究数据集：目录是唯一来源，公开/本机两级目录不能串味 */
+const cmfCatalog = readJSON('data/cmfDatasets.json');
+const cmfCatalogIdx = readJSON('static/cmf/datasets/index.json');
+expect('CMF 研究数据集目录与 static 索引同源',
+  JSON.stringify(cmfCatalog) === JSON.stringify(cmfCatalogIdx));
+expect('CMF 研究数据集目录至少含 CIE 2006 一条',
+  cmfCatalog.datasets.some((d) => d.id === 'ciepo06-age-fov'),
+  cmfCatalog.datasets.map((d) => d.id).join(','));
+{
+  const missing = [];
+  const countBad = [];
+  for (const e of cmfCatalog.datasets) {
+    const p = 'static/cmf/datasets/' + e.file.split('/').pop();
+    if (!exists(p)) { missing.push(e.id); continue; }
+    if (readJSON(p).records.length !== e.count) countBad.push(e.id);
+  }
+  expect('CMF 研究数据集文件齐全', missing.length === 0, missing.join(','));
+  expect('CMF 研究数据集 count 与 records 一致', countBad.length === 0, countBad.join(','));
+  expect('公开 CMF 研究数据集不含 Apple 数据',
+    !cmfCatalog.datasets.some((e) => /apple/i.test(e.id)) &&
+    !/apple/i.test(read('static/cmf/datasets/' + cmfCatalog.datasets[0].file.split('/').pop())));
+  /* 没有明确再分发许可的数据集只能留在 assets/js/local/，不得登记进公开目录 */
+  const restricted = ['asano-cat10', 'asano-151', 'stiles-burch-1959', 'stiles-burch-1955'];
+  expect('受限数据集未登记进公开目录',
+    !cmfCatalog.datasets.some((e) => restricted.includes(e.id)),
+    cmfCatalog.datasets.map((e) => e.id).join(','));
+  expect('受限数据集文件未落在 static/', restricted.every((id) => !exists(`static/cmf/datasets/${id}.json`)));
+}
+expect('CMF 模板下发研究数据集目录', /cmfDatasets/.test(cmfTpl));
+expect('CMF 模板引入数据集索引模块', /cmf-dataset-index\.js/.test(cmfTpl));
+expect('CMF 页面用 CmfDatasetIndex 做检索', /CmfDatasetIndex/.test(cmfJs));
+
 const ptr = readJSON('data/pointerGamut.json');
 const munsell = readJSON('data/munsellRenotation.json');
 expect('Pointer 实测点数与描述一致', ptr.lch?.length === 576 && toolsIndex.includes('576'), `data ${ptr.lch?.length}`);
@@ -534,6 +566,31 @@ if (builtDir) {
   }
   for (const s of zh) expect(`中文页已生成：${s}`, fs.existsSync(path.join(builtRoot, 'colour', s, 'index.html')));
   for (const s of en) expect(`英文页已生成：${s}`, fs.existsSync(path.join(builtRoot, 'en/colour', s, 'index.html')));
+
+  /* 观察者研究数据集：公开产物只许出现白名单内的数据集 */
+  const builtDs = path.join(builtRoot, 'cmf/datasets');
+  expect('构建产物含研究数据集索引', fs.existsSync(path.join(builtDs, 'index.json')));
+  if (fs.existsSync(path.join(builtDs, 'index.json'))) {
+    const builtCatalog = JSON.parse(fs.readFileSync(path.join(builtDs, 'index.json'), 'utf8'));
+    expect('构建产物的研究数据集清单与源码一致',
+      JSON.stringify(builtCatalog) === JSON.stringify(cmfCatalog));
+    for (const e of builtCatalog.datasets) {
+      const f = path.join(builtDs, e.file.split('/').pop());
+      expect(`构建产物含数据集 ${e.id}`, fs.existsSync(f));
+    }
+    const restricted = ['asano-cat10', 'asano-151', 'stiles-burch-1959', 'stiles-burch-1955'];
+    const leaked = restricted.filter((id) => fs.existsSync(path.join(builtDs, `${id}.json`)));
+    expect('公开产物不包含受限数据集文件', leaked.length === 0, leaked.join(','));
+  }
+  for (const rel of ['tools/cmf/index.html', 'en/tools/cmf/index.html']) {
+    const f = path.join(builtRoot, rel);
+    expect(`CMF 页面已生成：${rel}`, fs.existsSync(f));
+    if (fs.existsSync(f)) {
+      const t = fs.readFileSync(f, 'utf8');
+      expect(`CMF 页面含标准/数据集切换：${rel}`, /data-cmf-src/.test(t));
+      expect(`CMF 页面不泄漏受限数据集：${rel}`, !/stiles-burch|asano-151/.test(t));
+    }
+  }
 
   const htmlFiles = walkHtml(builtRoot, []);
   const broken = [];

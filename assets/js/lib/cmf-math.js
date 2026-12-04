@@ -807,6 +807,229 @@
     };
   }
 
+  /*
+   * ---------------- 研究数据集支持（观察者个体 / 分类 / 生理族） ----------------
+   * 这几个函数都是纯函数，浏览器与 Node 测试共用。
+   */
+
+  /* Fritsch–Carlson 单调三次插值的斜率（端点用三点公式并做保单调钳位） */
+  function pchipSlopes(xs, ys) {
+    var n = xs.length;
+    var m = new Array(n);
+    if (n === 1) { m[0] = 0; return m; }
+    if (n === 2) {
+      var d0 = (ys[1] - ys[0]) / (xs[1] - xs[0]);
+      m[0] = d0; m[1] = d0;
+      return m;
+    }
+    var h = new Array(n - 1);
+    var d = new Array(n - 1);
+    for (var i = 0; i < n - 1; i++) {
+      h[i] = xs[i + 1] - xs[i];
+      d[i] = (ys[i + 1] - ys[i]) / h[i];
+    }
+    function endpoint(h0, h1, d0v, d1v) {
+      var v = ((2 * h0 + h1) * d0v - h0 * d1v) / (h0 + h1);
+      if (v * d0v <= 0) return 0;
+      if (d0v * d1v < 0 && Math.abs(v) > Math.abs(3 * d0v)) return 3 * d0v;
+      return v;
+    }
+    m[0] = endpoint(h[0], h[1], d[0], d[1]);
+    m[n - 1] = endpoint(h[n - 2], h[n - 3], d[n - 2], d[n - 3]);
+    for (var j = 1; j < n - 1; j++) {
+      if (d[j - 1] * d[j] <= 0) {
+        m[j] = 0;
+      } else {
+        var w1 = 2 * h[j] + h[j - 1];
+        var w2 = h[j] + 2 * h[j - 1];
+        m[j] = (w1 + w2) / (w1 / d[j - 1] + w2 / d[j]);
+      }
+    }
+    return m;
+  }
+
+  /* 在区间 [xs[k], xs[k+1]] 上做三次 Hermite 求值 */
+  function hermite(xs, ys, m, x) {
+    var n = xs.length;
+    var lo = 0, hi = n - 1;
+    if (x <= xs[0]) return ys[0];
+    if (x >= xs[n - 1]) return ys[n - 1];
+    while (hi - lo > 1) {
+      var mid = (lo + hi) >> 1;
+      if (xs[mid] <= x) lo = mid; else hi = mid;
+    }
+    var h = xs[hi] - xs[lo];
+    var t = (x - xs[lo]) / h;
+    var t2 = t * t, t3 = t2 * t;
+    var h00 = 2 * t3 - 3 * t2 + 1;
+    var h10 = t3 - 2 * t2 + t;
+    var h01 = -2 * t3 + 3 * t2;
+    var h11 = t3 - t2;
+    return h00 * ys[lo] + h10 * h * m[lo] + h01 * ys[hi] + h11 * h * m[hi];
+  }
+
+  /*
+   * 把任意步进的观察者 {x,y,z} 重采样到标准 1 nm 网格。
+   * 同一网格时零拷贝直接返回；范围外补 0（不外推）。
+   * 5 nm 存储 → 1 nm 使用时，三条 CMF 都是平滑曲线，PCHIP 的插值误差远小于
+   * 与 3 nm 窄带 SPD 积分带来的量级差异（见 tests/cmf-datasets.test.mjs 的断言）。
+   */
+  function resampleCmf(set, srcGrid, dstGrid) {
+    if (!set) return null;
+    if (srcGrid && dstGrid &&
+      srcGrid.step === dstGrid.step &&
+      srcGrid.start === dstGrid.start &&
+      srcGrid.count === dstGrid.count) {
+      return set;
+    }
+    var nSrc = set.x.length;
+    var xs = new Array(nSrc);
+    for (var i = 0; i < nSrc; i++) xs[i] = srcGrid.start + i * srcGrid.step;
+    var out = {
+      x: new Array(dstGrid.count),
+      y: new Array(dstGrid.count),
+      z: new Array(dstGrid.count)
+    };
+    var src = [set.x, set.y, set.z];
+    var dst = [out.x, out.y, out.z];
+    for (var c = 0; c < 3; c++) {
+      var m = pchipSlopes(xs, src[c]);
+      for (var k = 0; k < dstGrid.count; k++) {
+        var lam = dstGrid.start + k * dstGrid.step;
+        /* 原表测量范围外严格补 0 */
+        if (lam < xs[0] - 1e-9 || lam > xs[nSrc - 1] + 1e-9) dst[c][k] = 0;
+        else dst[c][k] = hermite(xs, src[c], m, lam);
+      }
+    }
+    return out;
+  }
+
+  /*
+   * 二元正态 95% 置信椭圆（χ²₂,₀.₉₅ = 5.9914645）。
+   * 输入 [[x,y],…]（N ≥ 3，样本协方差用 n−1 归一），返回中心、半轴、主轴倾角，
+   * 以及到中心的径向距离 p50 / p95，供图注显示人群离散度。
+   */
+  function confidenceEllipse95(points) {
+    var n = points.length;
+    if (!n) return null;
+    var cx = 0, cy = 0;
+    for (var i = 0; i < n; i++) { cx += points[i][0]; cy += points[i][1]; }
+    cx /= n; cy /= n;
+    if (n < 3) {
+      return { cx: cx, cy: cy, rx: 0, ry: 0, angleDeg: 0, n: n, p50: 0, p95: 0 };
+    }
+    var sxx = 0, syy = 0, sxy = 0;
+    for (var j = 0; j < n; j++) {
+      var dx = points[j][0] - cx, dy = points[j][1] - cy;
+      sxx += dx * dx; syy += dy * dy; sxy += dx * dy;
+    }
+    sxx /= (n - 1); syy /= (n - 1); sxy /= (n - 1);
+
+    var half = (sxx - syy) / 2;
+    var disc = Math.sqrt(half * half + sxy * sxy);
+    var l1 = (sxx + syy) / 2 + disc;
+    var l2 = (sxx + syy) / 2 - disc;
+    if (l2 < 0) l2 = 0;
+    var angle = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+
+    var radii = new Array(n);
+    for (var k = 0; k < n; k++) {
+      var ddx = points[k][0] - cx, ddy = points[k][1] - cy;
+      radii[k] = Math.sqrt(ddx * ddx + ddy * ddy);
+    }
+    radii.sort(function (a, b) { return a - b; });
+    function pct(p) {
+      var idx = (n - 1) * p;
+      var lo = Math.floor(idx), hi = Math.ceil(idx);
+      return lo === hi ? radii[lo] : radii[lo] + (radii[hi] - radii[lo]) * (idx - lo);
+    }
+
+    var chi2 = 5.9914645;
+    return {
+      cx: cx, cy: cy,
+      rx: Math.sqrt(chi2 * l1),
+      ry: Math.sqrt(chi2 * l2),
+      angleDeg: angle * 180 / Math.PI,
+      n: n,
+      p50: pct(0.5),
+      p95: pct(0.95)
+    };
+  }
+
+  /*
+   * 双屏 OMF 下整个人群的点云：先按标定观察者校准一次（只算一次！），
+   * 再对每条记录做两次积分。records 必须是 1 nm 401 点的标准对象。
+   * 返回每个个体的 (Δu′, Δv′) 偏移与 ΔE₀₀，以及 95% 置信椭圆和分位统计。
+   */
+  function evaluateCloud(opts) {
+    var chA = opts.a;
+    var chB = opts.b;
+    var cal = opts.cal;
+    var records = opts.records || [];
+    var targetXy = opts.target;
+    var step = opts.step || 1;
+
+    var pair = calibratePair(chA, chB, cal, targetXy, step);
+    var points = [];
+    var n = records.length;
+    for (var i = 0; i < n; i++) {
+      var obs = records[i];
+      var xyzA = integrate(pair.spdA, obs, step);
+      var xyzB = integrate(pair.spdB, obs, step);
+      var uvA = uv76(xyzA);
+      var uvB = uv76(xyzB);
+      var du = uvB[0] - uvA[0];
+      var dv = uvB[1] - uvA[1];
+      var de00 = deltaE2000(xyzToLab(xyzA, xyzA), xyzToLab(xyzB, xyzA));
+      points.push({
+        id: obs.id,
+        du: du,
+        dv: dv,
+        duv: Math.hypot(du, dv),
+        de00: de00
+      });
+    }
+
+    var pairs = points.map(function (p) { return [p.du, p.dv]; });
+    var ellipse = confidenceEllipse95(pairs);
+    var sorted = points.map(function (p) { return p.duv; }).sort(function (a, b) { return a - b; });
+    function q(p) {
+      if (!sorted.length) return 0;
+      var idx = (sorted.length - 1) * p;
+      var lo = Math.floor(idx), hi = Math.ceil(idx);
+      return lo === hi ? sorted[lo] : sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+    }
+    var sum = 0;
+    for (var s = 0; s < sorted.length; s++) sum += sorted[s];
+
+    return {
+      points: points,
+      ellipse: ellipse,
+      stats: {
+        n: n,
+        mean: n ? sum / n : 0,
+        p50: q(0.5),
+        p95: q(0.95),
+        max: n ? sorted[n - 1] : 0
+      }
+    };
+  }
+
+  /*
+   * 单屏多观察者 D65 校准点云的薄封装：把研究数据集的记录当作“观察者集合”
+   * 传给 evaluateMultiCal，得到每条记录在参考观察者下的 (xyz, uv, ΔE₀₀)。
+   * 目标色（每条记录自己看到的 D65）与 evaluateMultiCal 完全同口径。
+   */
+  function evaluateMultiCalCloud(opts) {
+    return evaluateMultiCal({
+      channels: opts.channels,
+      d65Spd: opts.d65Spd,
+      sets: opts.records,
+      refObs: opts.refObs,
+      step: opts.step
+    });
+  }
+
   return {
     srgbPreview: srgbPreview,
     srgbPreviewPair: srgbPreviewPair,
@@ -828,6 +1051,12 @@
     xyzToLab: xyzToLab,
     deltaE2000: deltaE2000,
     cctDuv: cctDuv,
-    evaluate: evaluate
+    evaluate: evaluate,
+    /* 研究数据集 */
+    pchipSlopes: pchipSlopes,
+    resampleCmf: resampleCmf,
+    confidenceEllipse95: confidenceEllipse95,
+    evaluateCloud: evaluateCloud,
+    evaluateMultiCalCloud: evaluateMultiCalCloud
   };
 });

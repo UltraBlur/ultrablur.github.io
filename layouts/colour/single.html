@@ -3,6 +3,9 @@
 <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
 {{ $locus := resources.Get "js/colour-locus.js" | minify | fingerprint }}
 <script defer src="{{ $locus.RelPermalink }}" integrity="{{ $locus.Data.Integrity }}"></script>
+{{/* HLG 的 OETF / OOTF / 黑位抬升公式在 hlg-ootf.js，与色彩空间资料页的图共用一份 */}}
+{{ $hlg := resources.Get "js/lib/hlg-ootf.js" | minify | fingerprint }}
+<script defer src="{{ $hlg.RelPermalink }}" integrity="{{ $hlg.Data.Integrity }}"></script>
 {{ $app := resources.Get "js/colour.js" | minify | fingerprint }}
 <script defer src="{{ $app.RelPermalink }}" integrity="{{ $app.Data.Integrity }}"></script>
 {{ end }}
@@ -37,6 +40,7 @@
         "xNorm" (cond $en "Normalised code value (0–1)" "归一化码值（0–1）")
         "xCode" (cond $en "Quantised code value ({b}-bit, {m})" "量化码值（{b}-bit，{m}）")
         "yLum" (cond $en (cond $d.eotfRel "Relative luminance (peak = 1)" "Luminance (cd/m²)") (cond $d.eotfRel "相对亮度（峰值 = 1）" "亮度（cd/m²）"))
+        "yRel" $t.optRelLw
         "tipStops" (cond $en "Stops" "档位")
         "tipCode" (cond $en "Code" "码值")
         "tipNorm" (cond $en "Normalised" "归一化")
@@ -72,7 +76,7 @@
             "default" ($d.eotfDefault | default "srgb")
             "options" $d.eotfOptions
             "gamma" $d.eotfGamma
-            "lwDefault" (cond $d.eotfRel 1 100)
+            "lwDefault" ($d.eotfLwDefault | default (cond $d.eotfRel 1 100))
             "label" (printf $t.labelEotf .Title)
             "caption" (cond $showGamut $t.figEotf $t.figEotfSolo)) }}
           {{ else if and (not $d.gamutOnly) $curve }}
