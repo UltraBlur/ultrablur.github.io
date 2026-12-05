@@ -9,6 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -440,4 +441,26 @@ test('人群点云：同一台显示器 Δu′v′ 恒为 0；HX3110 vs RGB 激�
   assert.ok(Number.isFinite(cross.ellipse.angleDeg));
   console.log(`  · HX3110 vs RGB 激光：中位 Δu′v′ ${cross.stats.p50.toFixed(5)} · P95 ${cross.stats.p95.toFixed(5)}`);
   void laser;
+});
+
+test('内联负载解码：明文 JSON 与 gzip-base64 往返还原一致', async () => {
+  const sample = DATASETS['ciepo06-age-fov'];
+  assert.ok(sample, '缺少 ciepo06-age-fov');
+  const compact = JSON.stringify(sample);
+
+  const fromPlain = await CmfDatasetIndex.decodePayload(compact, 'json');
+  assert.equal(fromPlain.meta.id, sample.meta.id);
+  assert.equal(fromPlain.records.length, sample.records.length);
+
+  const b64 = zlib.gzipSync(Buffer.from(compact, 'utf8')).toString('base64');
+  const fromGz = await CmfDatasetIndex.decodePayload(b64, 'gzip-base64');
+  assert.equal(fromGz.meta.id, sample.meta.id);
+  assert.equal(fromGz.records.length, sample.records.length);
+  assert.deepEqual(fromGz.records[0].x, sample.records[0].x);
+  assert.deepEqual(fromGz.summary.mean.y, sample.summary.mean.y);
+
+  await assert.rejects(
+    () => CmfDatasetIndex.decodePayload('abc', 'unknown-codec'),
+    /Unsupported encoding/
+  );
 });

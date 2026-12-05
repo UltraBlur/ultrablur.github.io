@@ -159,11 +159,31 @@
     return ids.map(function (id) { return resolve1nm(index, id, CmfMath, dstGrid); }).filter(Boolean);
   }
 
+  /* 解码内联数据集负载（支持明文 JSON 或 gzip-base64，供自包含单页构建复用） */
+  function decodePayload(text, encoding) {
+    if (!encoding || encoding === 'json') {
+      return Promise.resolve().then(function () { return JSON.parse(text); });
+    }
+    if (encoding === 'gzip-base64') {
+      if (typeof DecompressionStream !== 'function' || typeof atob !== 'function') {
+        return Promise.reject(new Error('DecompressionStream not supported'));
+      }
+      var clean = String(text || '').replace(/\s+/g, '');
+      var bin = atob(clean);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+      return new Response(stream).json();
+    }
+    return Promise.reject(new Error('Unsupported encoding: ' + encoding));
+  }
+
   return {
     createIndex: createIndex,
     query: query,
     resolve1nm: resolve1nm,
     resolveMany: resolveMany,
-    percentile: percentile
+    percentile: percentile,
+    decodePayload: decodePayload
   };
 });

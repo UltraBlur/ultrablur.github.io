@@ -21,10 +21,26 @@
   SETS.forEach(function (s) { SET[s.id] = s; });
   DISPS.forEach(function (d) { D[d.id] = d; });
 
-  /* 观察者研究数据集：目录由模板按构建模式注入（公开构建只有 CIE 2006）。
-     数据本体按需 fetch，同一份解析结果在 DS_CACHE 里与“CMF 预览”和 OMF 点云共用。 */
+  /* 观察者研究数据集：目录由模板按构建模式注入，并支持同页内联附加目录。
+     数据本体按需加载，同一份解析结果在 DS_CACHE 里与“CMF 预览”和 OMF 点云共用。 */
   var DSI = (typeof window !== 'undefined' && window.CmfDatasetIndex) || null;
-  var DSDATA = DATA.datasets || [];
+  var DSDATA = (DATA.datasets || []).slice();
+  var inlineIdxEl = document.getElementById('cmf-inline-datasets-index');
+  if (inlineIdxEl && inlineIdxEl.textContent) {
+    try {
+      var extraList = JSON.parse(inlineIdxEl.textContent);
+      if (Array.isArray(extraList)) {
+        var seenDs = {};
+        DSDATA.forEach(function (e) { seenDs[e.id] = true; });
+        extraList.forEach(function (e) {
+          if (e && e.id && !seenDs[e.id]) {
+            seenDs[e.id] = true;
+            DSDATA.push(e);
+          }
+        });
+      }
+    } catch (_e) { /* 忽略格式异常的附加目录 */ }
+  }
   var DS = {};
   DSDATA.forEach(function (e) { DS[e.id] = e; });
   var DS_IDS = DSDATA.map(function (e) { return e.id; });
@@ -1872,20 +1888,37 @@
   function dsEntry() { return DS[state.ds] || DSDATA[0] || null; }
   function dsLoaded() { return !!(DS_CACHE[state.ds] && DS_INDEX[state.ds]); }
 
+  function findInlineDatasetEl(id) {
+    var nodes = document.querySelectorAll('script[data-cmf-inline-ds]');
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].getAttribute('data-cmf-inline-ds') === id) return nodes[i];
+    }
+    return null;
+  }
+
   /*
-   * 按需加载：同一个数据集只 fetch 一次，之后“CMF 预览”与 OMF 点云共用缓存。
-   * 失败时把错误留在 DS_ERR 里，由界面给出重试入口，禁止静默空白。
+   * 按需加载：优先读取同页内联负载，否则走 fetch；同一个数据集只解码一次，
+   * 之后“CMF 预览”与 OMF 点云共用缓存。失败时把错误留在 DS_ERR 里，禁止静默空白。
    */
   function ensureDataset(id, done) {
     if (!id || !DSI) { if (done) done(null); return; }
     if (DS_CACHE[id] && DS_INDEX[id]) { if (done) done(DS_INDEX[id]); return; }
     var entry = DS[id];
-    if (!entry || !entry.url) { if (done) done(null); return; }
-    fetch(entry.url, { credentials: 'same-origin' })
-      .then(function (r) {
+    if (!entry) { if (done) done(null); return; }
+    var inlineEl = findInlineDatasetEl(id);
+    var promise;
+    if (inlineEl && DSI.decodePayload) {
+      promise = DSI.decodePayload(inlineEl.textContent, inlineEl.getAttribute('data-encoding') || 'json');
+    } else if (entry.url) {
+      promise = fetch(entry.url, { credentials: 'same-origin' }).then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
-      })
+      });
+    } else {
+      if (done) done(null);
+      return;
+    }
+    promise
       .then(function (json) {
         DS_CACHE[id] = json;
         DS_INDEX[id] = DSI.createIndex(json);
