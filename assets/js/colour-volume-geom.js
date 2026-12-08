@@ -152,6 +152,10 @@
       title: entry.title,
       toXYZ: function (rgb) { return mulVec3(M, rgb); },
       white: W,
+      /* 原色与矩阵留着：RGBW 驱动模拟要拿同一份矩阵与白点去造派生色体 */
+      matrix: M,
+      primaries: entry.primaries ? entry.primaries.slice() : null,
+      whiteXY: entry.white ? [entry.white[0], entry.white[1]] : null,
       jmhParams: jmhParams,
       color: function (rgb) {
         if (!inv) return [0.8, 0.8, 0.8];
@@ -181,6 +185,9 @@
     if (coord === 'jmh') {
       var api = o && o.jmh;
       if (!api || !space.jmhParams) return null;
+      /* RGBW 驱动模拟：真实亮度在驱动后的 XYZ 里，不能拿输入 RGB 直接喂 JMh。
+         走 XYZ 路径并按 whiteY 标尺归一，才和 Lab / 多基色同一套参考白。 */
+      if (space.rgbwSim) return pointForXyz(space, 'jmh', space.toXYZ(rgb), o);
       var jmh = api.rgbToJMh(rgb, space.jmhParams);
       if (!jmh || !isFinite(jmh[0]) || !isFinite(jmh[1]) || !isFinite(jmh[2])) return null;
       var hr = jmh[2] * Math.PI / 180;
@@ -1325,6 +1332,175 @@
     };
   }
 
+  /* ---------- RGBW 驱动模拟 ----------
+
+     输入是标准三通道线性 RGB (R, G, B) ∈ [0, 1]³；驱动算法把它映射成四通道
+     物理驱动值 (r, g, b, w)，再按
+       XYZ = M·(r, g, b) + β·w·W_base
+     合成功率。β = Y_W / Y_RGB 是白子像素满值亮度相对 RGB 满白亮度的增益，
+     W_base 是基底色域的白点（Y = 1）。
+
+     CLO（conventional light output）= RGB 三通道满白的亮度 1；
+     WLO（white light output）= 白通道满值时的峰值白 1 + β（加色替代法为 1）。
+     四种算法的差别全在「白通道拿走多少、又如何补回」——这正是体积形状的差别。 */
+  var RGBW_MODES = ['poynton', 'additive', 'gain-clip', 'min-add'];
+
+  function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+
+  /* 返回四通道物理驱动值 [r, g, b, w]，各分量都在 [0, 1] 内。 */
+  function driveRgbw(mode, rgb, beta) {
+    var R = clamp01((rgb && rgb[0]) || 0);
+    var G = clamp01((rgb && rgb[1]) || 0);
+    var B = clamp01((rgb && rgb[2]) || 0);
+    var b = (isFinite(beta) && beta > 0) ? beta : 0;
+    if (mode === 'additive') {
+      /* 白通道原样替代最小值：省电且严格加色，物理输出与标准 RGB 完全一致 */
+      var m = Math.min(R, G, B);
+      var w = b > 1e-9 ? Math.min(m / b, 1) : 0;
+      return [R - b * w, G - b * w, B - b * w, w];
+    }
+    if (mode === 'gain-clip') {
+      /* 先按 K = 1 + β 整体增益，再由白通道承担灰轴，RGB 通道各自 clamp */
+      var K = 1 + b;
+      var m2 = Math.min(R, G, B);
+      var w2 = b > 1e-9 ? Math.min(K * m2 / b, 1) : 0;
+      return [clamp01(K * R - b * w2), clamp01(K * G - b * w2), clamp01(K * B - b * w2), w2];
+    }
+    if (mode === 'min-add') {
+      /* 朴素做法：W 直接等于 min(R,G,B)，不扣除 RGB——灰轴被放大成 (1+β)t */
+      return [R, G, B, Math.min(R, G, B)];
+    }
+    /* 默认 poynton：只在 R + G + B > 2 的白角补白，原色 / 间色与标准 RGB 完全一致 */
+    return [R, G, B, Math.max(0, R + G + B - 2)];
+  }
+
+  /* 由「基底色域 + 驱动算法 + β + 参考白标尺」造一个渲染管线要用的空间对象。
+     几何仍走 RGB 立方体的六个面（buildSurface），所以不需要新的网格生成器。
+     entry: { baseSpace, mode, beta, refScale }；
+       baseSpace 需带 matrix / primaries / white（makeSpace 的返回值即可）。
+     refScale = 'clo' 时参考白取 RGB 满白（Y = 1，白角超白 L* > 100）；
+                'wlo' 时取峰值白（Y = WLO，全开点落在 L* = 100）。 */
+  function makeRgbwSimSpace(entry, srgbMatrix, jmhApi) {
+    var e = entry || {};
+    var base = e.baseSpace;
+    if (!base || !base.matrix) return null;
+    var M = flatten3(base.matrix);
+    if (!M) return null;
+    var whiteXY = (base.whiteXY && base.whiteXY.length >= 2)
+      ? [base.whiteXY[0], base.whiteXY[1]]
+      : ((base.white && base.white.length === 3 && Math.abs(base.white[1] - 1) < 1e-6)
+        ? [base.white[0] / (base.white[0] + base.white[1] + base.white[2]),
+           base.white[1] / (base.white[0] + base.white[1] + base.white[2])]
+        : [0.3127, 0.329]);
+    /* 加法合成用的基底白取矩阵列和（不归一化）：这样「加色替代」里白通道补回的
+       恰好是 RGB 通道减掉的那部分，物理输出与标准 RGB 逐位相等（差 1e-16 级）。
+       参考白则单独按 Y = whiteScale 归一，让 Lab / JMh 的 L* 落在整 100。 */
+    var Wsum = mulVec3(M, [1, 1, 1]);
+    if (!(isFinite(Wsum[1]) && Wsum[1] > 1e-9)) Wsum = whiteXYZ(whiteXY);
+    var yUnit = Wsum[1] || 1;
+    var mode = RGBW_MODES.indexOf(e.mode) >= 0 ? e.mode : 'poynton';
+    var beta = (isFinite(e.beta) && e.beta >= 0) ? e.beta : 0.5;
+    var refScale = e.refScale === 'wlo' ? 'wlo' : 'clo';
+    var clo = 1;
+    var wlo = mode === 'additive' ? 1 : 1 + beta;
+    var whiteScale = refScale === 'wlo' ? wlo : 1;
+    var W = [Wsum[0] / yUnit * whiteScale, whiteScale, Wsum[2] / yUnit * whiteScale];
+    var inv = srgbMatrix ? invert3(flatten3(srgbMatrix)) : null;
+
+    var jmhParams = null;
+    if (jmhApi) {
+      var scaffold = (base.primaries && base.primaries.length >= 3)
+        ? base.primaries
+        : [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06]];
+      try { jmhParams = jmhApi.init(scaffold, whiteXY); } catch (err) { jmhParams = null; }
+    }
+
+    function toXYZ(rgb) {
+      var d = driveRgbw(mode, rgb, beta);
+      var xyz = mulVec3(M, [d[0], d[1], d[2]]);
+      var s = d[3] * beta;
+      return [xyz[0] + Wsum[0] * s, xyz[1] + Wsum[1] * s, xyz[2] + Wsum[2] * s];
+    }
+
+    var space = {
+      slug: (e.slug || 'rgbw-sim'),
+      title: (e.title || 'RGBW'),
+      white: W,
+      whiteXY: whiteXY,
+      whiteY: whiteScale,
+      rgbwSim: true,
+      multi: false,
+      mode: mode,
+      beta: beta,
+      clo: clo,
+      wlo: wlo,
+      refScale: refScale,
+      baseSlug: base.slug || '',
+      baseTitle: base.title || '',
+      toXYZ: toXYZ,
+      jmhParams: jmhParams,
+      color: function (rgb) {
+        if (!inv) return [0.85, 0.85, 0.85];
+        return previewColor(mulVec3(inv, toXYZ(rgb)));
+      },
+      /* 物理外接包络：四通道独立全开张成的 zonotope（硬件真正可达的光学色体积）。
+         驱动算法的输出永远落在它里面，叠一层线框就能看清「算法裁掉了哪块」。 */
+      envelope: null
+    };
+
+    if (base.primaries && base.primaries.length >= 3) {
+      try {
+        space.envelope = makeMultiSpace({
+          slug: 'rgbw-envelope',
+          title: 'RGBW envelope',
+          primaries: base.primaries.slice(0, 3).concat([[whiteXY[0], whiteXY[1]]]),
+          white: whiteXY,
+          whiteY: whiteScale,
+          refWhiteMode: 'custom',
+          weights: [M[3], M[4], M[5], beta]
+        }, srgbMatrix, jmhApi);
+      } catch (err2) { space.envelope = null; }
+    }
+    return space;
+  }
+
+  /* 三维光谱轨迹（data/spectralLocus.json）以 555 nm 处 ȳ = 1.0 为纵轴尺度，
+     且在依赖参考白的坐标系里固定按 D65（Y = 1）换算。
+     当当前主空间没有确认的标准参考白或亮度标尺与 Y = 1 不一致时，
+     叠加三维光谱轨迹没有物理意义，返回 { valid: false, reason } 供 UI 自动关闭并屏蔽开关。 */
+  var WHITE_DEP_COORDS = { lab: 1, luv: 1, cam02: 1, cam16: 1, zcam: 1, jmh: 1 };
+  var D65_XY = [0.3127, 0.3290];
+
+  function isD65White(space) {
+    if (!space) return false;
+    var xy = space.whiteXY;
+    if (!xy || xy.length < 2) {
+      var w = space.white;
+      if (w && w.length >= 3) {
+        var s = w[0] + w[1] + w[2];
+        if (s > 1e-9) xy = [w[0] / s, w[1] / s];
+      }
+    }
+    if (!xy || xy.length < 2) return false;
+    return Math.abs(xy[0] - D65_XY[0]) < 2e-3 && Math.abs(xy[1] - D65_XY[1]) < 2e-3;
+  }
+
+  function locusAvailability(space, coord) {
+    if (!space) return { valid: false, reason: 'no-space' };
+    if (space.multi) {
+      if (space.dim < 3) return { valid: false, reason: 'low-dim' };
+      if (space.refWhiteMode === 'sum') return { valid: false, reason: 'sum-white' };
+      if (space.explicitWeights) return { valid: false, reason: 'manual-y' };
+    }
+    if (space.whiteY !== undefined && isFinite(space.whiteY) && Math.abs(space.whiteY - 1) > 1e-4) {
+      return { valid: false, reason: 'white-scale' };
+    }
+    if (WHITE_DEP_COORDS[coord] && !isD65White(space)) {
+      return { valid: false, reason: 'non-d65' };
+    }
+    return { valid: true, reason: '' };
+  }
+
   /* 由色品 (x, y)（Y 取 1）求 sRGB 预览色，给输入面板画小色块用；超出色域会裁剪 */
   function previewForXy(xy, srgbMatrix) {
     if (!srgbMatrix || !xy) return [0.8, 0.8, 0.8];
@@ -2297,6 +2473,10 @@
     solveCoupled: solveCoupled,
     coupledRange: coupledRange,
     makeMultiSpace: makeMultiSpace,
+    RGBW_MODES: RGBW_MODES,
+    driveRgbw: driveRgbw,
+    makeRgbwSimSpace: makeRgbwSimSpace,
+    locusAvailability: locusAvailability,
     mergeCollinear: mergeCollinear,
     parsePrimaries: parsePrimaries,
     inferPrimaryName: inferPrimaryName,

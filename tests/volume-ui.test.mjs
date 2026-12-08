@@ -174,7 +174,7 @@ function createEnv(initialSearch = '', lang = 'zh') {
     return s;
   }
 
-  addSelect('vol-space', [['primaries-srgb-rec709', 'sRGB / Rec.709'], ['primaries-rec2020', 'Rec.2020'], ['custom-multi', '自定义多基色…']], 'primaries-srgb-rec709');
+  addSelect('vol-space', [['primaries-srgb-rec709', 'sRGB / Rec.709'], ['primaries-rec2020', 'Rec.2020'], ['custom-multi', '自定义多基色…'], ['rgbw-sim', 'RGBW 驱动模拟…']], 'primaries-srgb-rec709');
   addSelect('vol-coord', [
     ['xyz', 'XYZ'], ['xyy', 'xyY'], ['uvy', "u'v'Y", 'uvy note'], ['lab', 'CIE Lab（各空间参考白）'],
     ['luv', 'CIE Luv（各空间参考白）'], ['oklab', 'Oklab'], ['ipt', 'IPT', 'IPT note'],
@@ -214,6 +214,25 @@ function createEnv(initialSearch = '', lang = 'zh') {
   const ex1pBtn = makeEl('button', 'vol-custom-ex-1p'); customPanel.appendChild(ex1pBtn);
   const ex2pBtn = makeEl('button', 'vol-custom-ex-2p'); customPanel.appendChild(ex2pBtn);
   const parseBtn = makeEl('button', 'vol-custom-parse'); customPanel.appendChild(parseBtn);
+
+  /* RGBW 驱动模拟面板：与自定义多基色面板并列、互斥显隐 */
+  const rgbwPanel = makeEl('div'); rgbwPanel.setAttribute('data-vol-rgbw', '1'); rgbwPanel.hidden = true; host.appendChild(rgbwPanel);
+  addSelect('vol-rgbw-base', [
+    ['primaries-srgb-rec709', 'sRGB / Rec.709'], ['primaries-p3-d65', 'Display P3'], ['primaries-rec2020', 'Rec.2020']
+  ], 'primaries-srgb-rec709');
+  addSelect('vol-rgbw-mode', [
+    ['poynton', '白角尖锥', 'poynton note'], ['additive', '加色替代', 'additive note'],
+    ['gain-clip', '增益削顶', 'gain-clip note'], ['min-add', '直接叠加', 'min-add note']
+  ], 'poynton');
+  addSelect('vol-rgbw-ref', [['clo', 'CLO'], ['wlo', 'WLO']], 'clo');
+  const rgbwEnvChk = makeEl('input', 'vol-rgbw-env'); rgbwEnvChk.checked = true; rgbwPanel.appendChild(rgbwEnvChk);
+  const rgbwBeta = makeEl('input', 'vol-rgbw-beta'); rgbwBeta.value = '0.50'; rgbwPanel.appendChild(rgbwBeta);
+  const rgbwBetaVal = makeEl('span', 'vol-rgbw-beta-val'); rgbwPanel.appendChild(rgbwBetaVal);
+  const rgbwStatus = makeEl('span'); rgbwStatus.setAttribute('data-vol-rgbw-status', '1'); rgbwPanel.appendChild(rgbwStatus);
+  // 面板里的控件放进 panel，便于 [data-vol-rgbw] 显隐断言
+  for (const id of ['vol-rgbw-base', 'vol-rgbw-mode', 'vol-rgbw-ref']) {
+    rgbwPanel.appendChild(elementsById.get(id));
+  }
 
   const gridChk = makeEl('input', 'vol-grid'); gridChk.checked = true; host.appendChild(gridChk);
   const ptrChk = makeEl('input', 'vol-ov-pointer'); ptrChk.checked = false; host.appendChild(ptrChk);
@@ -323,6 +342,8 @@ function createEnv(initialSearch = '', lang = 'zh') {
     lumWrap,
     condBox,
     statusEl,
+    rgbwPanel,
+    rgbwStatus,
     windowMock: ctx,
     getUrl: () => currentUrl,
     getReplaceCount: () => replaceCount,
@@ -981,6 +1002,271 @@ function createEnv(initialSearch = '', lang = 'zh') {
     near(coldAy[0], 0.15, 1e-4) && near(coldAy[1], 0.45, 1e-4) && near(coldAy[3], 0.2, 1e-4) &&
     near(coldAr[1], 0.45, 1e-4),
     JSON.stringify(coldAy));
+}
+
+
+/* ---------- 11. RGBW 驱动模拟：面板切换、实时重算、包络与 URL ---------- */
+{
+  const env = createEnv();
+  env.flushRaf(16);
+  const legend = () => env.legendEl.children.map((li) => li.textContent).join(' | ');
+
+  ok('RGBW：默认不显示面板', env.rgbwPanel.hidden === true, String(env.rgbwPanel.hidden));
+  env.el('vol-space').value = 'rgbw-sim';
+  env.el('vol-space').dispatchEvent({ type: 'change', target: env.el('vol-space') });
+  env.flushRaf(32);
+  ok('RGBW：选中后面板显示、自定义多基色面板隐藏',
+    env.rgbwPanel.hidden === false &&
+    env.windowMock.document.querySelector('[data-vol-custom]').hidden === true);
+  ok('RGBW：状态栏给出 CLO / WLO / 比值与算法特征',
+    env.rgbwStatus.textContent.includes('CLO = 1.00') &&
+    env.rgbwStatus.textContent.includes('WLO = 1.50') &&
+    env.rgbwStatus.textContent.includes('1.50×') &&
+    env.rgbwStatus.textContent.includes('poynton note'),
+    env.rgbwStatus.textContent);
+  ok('RGBW：URL 写入 space=rgbw-sim 与 rgbw 参数',
+    new URL(env.getUrl()).searchParams.get('space') === 'rgbw-sim' &&
+    new URL(env.getUrl()).searchParams.get('rgbw') === 'primaries-srgb-rec709,poynton,0.50,clo,1',
+    env.getUrl());
+  let st = env.windowMock.__volState();
+  ok('RGBW：几何建出且是当前主空间',
+    st.primary === 'rgbw-sim' && st.missing === 0 && st.wlo === 1.5, JSON.stringify(st));
+  ok('RGBW：包络线框已上传',
+    env.windowMock.__vol.layers.some((l) => l.key === 'overlayRgbwEnv'),
+    JSON.stringify(env.windowMock.__vol.layers));
+  ok('RGBW：图例有实体与包络条目',
+    legend().includes('实体 · RGBW 驱动模拟') && legend().includes('物理 Zonotope 包络'), legend());
+
+  /* 切算法：WLO 与几何即时变化 */
+  env.el('vol-rgbw-mode').value = 'additive';
+  env.el('vol-rgbw-mode').dispatchEvent({ type: 'change', target: env.el('vol-rgbw-mode') });
+  env.flushRaf(48);
+  st = env.windowMock.__volState();
+  ok('RGBW：切到加色替代后 WLO = 1.00 且几何重建',
+    st.wlo === 1 && env.rgbwStatus.textContent.includes('WLO = 1.00') &&
+    new URL(env.getUrl()).searchParams.get('rgbw').includes('additive'),
+    JSON.stringify(st) + ' / ' + env.getUrl());
+  ok('RGBW：加色替代状态栏带自己的特征句',
+    env.rgbwStatus.textContent.includes('additive note'), env.rgbwStatus.textContent);
+
+  /* 参考白标尺 */
+  env.el('vol-rgbw-ref').value = 'wlo';
+  env.el('vol-rgbw-ref').dispatchEvent({ type: 'change', target: env.el('vol-rgbw-ref') });
+  ok('RGBW：参考白标尺写入 URL',
+    new URL(env.getUrl()).searchParams.get('rgbw').includes(',wlo,'), env.getUrl());
+
+  /* β 滑块：input 实时重算不写 URL，change 落盘 */
+  env.resetCounters();
+  const beta = env.el('vol-rgbw-beta');
+  beta.value = '0.30';
+  beta.dispatchEvent({ type: 'input', target: beta });
+  ok('RGBW：拖 β 实时重算且不写 URL',
+    env.getCounts().buildSurfaceCalls === 1 && env.getCounts().replaceCount === 0 &&
+    env.windowMock.__volState().rgbw.beta === 0.3,
+    JSON.stringify(env.getCounts()));
+  ok('RGBW：拖 β 时读数同步', env.el('vol-rgbw-beta-val').textContent === 'β = 0.30',
+    env.el('vol-rgbw-beta-val').textContent);
+  beta.dispatchEvent({ type: 'change', target: beta });
+  ok('RGBW：松手后 β 写入 URL',
+    new URL(env.getUrl()).searchParams.get('rgbw').includes('0.30'), env.getUrl());
+
+  /* 包络开关：只改画不画，不动相机 */
+  const before = env.windowMock.__volState();
+  env.el('vol-rgbw-env').checked = false;
+  env.el('vol-rgbw-env').dispatchEvent({ type: 'change', target: env.el('vol-rgbw-env') });
+  env.flushRaf(64);
+  const after = env.windowMock.__volState();
+  ok('RGBW：取消包络后图例条目消失并写入 env=0',
+    !legend().includes('包络') && new URL(env.getUrl()).searchParams.get('rgbw').endsWith(',0'),
+    legend() + ' / ' + env.getUrl());
+  ok('RGBW：包络开关不改变相机',
+    near(after.fitDist, before.fitDist, 1e-9) && near(after.fitHalfH, before.fitHalfH, 1e-9) &&
+    near(after.dist, before.dist, 1e-9) && near(after.zoom, before.zoom, 1e-9),
+    `before=${JSON.stringify(before)} after=${JSON.stringify(after)}`);
+
+  /* 切回自定义多基色：两块面板互斥 */
+  env.el('vol-space').value = 'custom-multi';
+  env.el('vol-space').dispatchEvent({ type: 'change', target: env.el('vol-space') });
+  ok('RGBW：切回自定义多基色后两块面板互换',
+    env.rgbwPanel.hidden === true &&
+    env.windowMock.document.querySelector('[data-vol-custom]').hidden === false);
+}
+
+/* ---------- 12. RGBW 冷启动与坏链接兜底 ---------- */
+{
+  const cold = createEnv('?space=rgbw-sim&rgbw=primaries-rec2020,gain-clip,0.30,wlo,0');
+  cold.flushRaf(32);
+  ok('RGBW 冷启动：控件逐项还原',
+    cold.el('vol-rgbw-base').value === 'primaries-rec2020' &&
+    cold.el('vol-rgbw-mode').value === 'gain-clip' &&
+    near(parseFloat(cold.el('vol-rgbw-beta').value), 0.3, 1e-9) &&
+    cold.el('vol-rgbw-ref').value === 'wlo' &&
+    cold.el('vol-rgbw-env').checked === false,
+    `${cold.el('vol-rgbw-base').value}/${cold.el('vol-rgbw-mode').value}/${cold.el('vol-rgbw-beta').value}/${cold.el('vol-rgbw-ref').value}/${cold.el('vol-rgbw-env').checked}`);
+  ok('RGBW 冷启动：面板可见、状态栏 WLO = 1.30',
+    cold.rgbwPanel.hidden === false && cold.rgbwStatus.textContent.includes('WLO = 1.30'),
+    cold.rgbwStatus.textContent);
+  ok('RGBW 冷启动：基底与算法生效、包络关闭',
+    cold.windowMock.__volState().rgbw.base === 'primaries-rec2020' &&
+    cold.windowMock.__volState().rgbw.mode === 'gain-clip' &&
+    !cold.windowMock.__vol.layers.some((l) => l.key === 'overlayRgbwEnv'),
+    JSON.stringify(cold.windowMock.__volState().rgbw));
+
+  /* 坏链接：未知基底 / 算法 / 越界 β / 未知标尺都退回默认，不抛错 */
+  const bad = createEnv('?space=rgbw-sim&rgbw=bogus,nope,9,xx,1');
+  bad.flushRaf(32);
+  ok('RGBW 坏链接：基底 / 算法 / β / 标尺逐项兜底',
+    bad.el('vol-rgbw-base').value === 'primaries-srgb-rec709' &&
+    bad.el('vol-rgbw-mode').value === 'poynton' &&
+    near(parseFloat(bad.el('vol-rgbw-beta').value), 2, 1e-9) &&
+    bad.el('vol-rgbw-ref').value === 'clo',
+    `${bad.el('vol-rgbw-base').value}/${bad.el('vol-rgbw-mode').value}/${bad.el('vol-rgbw-beta').value}/${bad.el('vol-rgbw-ref').value}`);
+}
+
+/* ---------- 13. Part A：大尺度色体的相机与裁剪面 ---------- */
+{
+  const env = createEnv();
+  env.el('vol-coord').value = 'xyz';
+  env.el('vol-coord').dispatchEvent({ type: 'change', target: env.el('vol-coord') });
+  env.el('vol-space').value = 'custom-multi';
+  env.el('vol-space').dispatchEvent({ type: 'change', target: env.el('vol-space') });
+  env.el('vol-custom-ymode').value = 'manual';
+  env.el('vol-custom-ymode').dispatchEvent({ type: 'change', target: env.el('vol-custom-ymode') });
+  const rows = env.el('vol-custom-rows').querySelectorAll('.c-vol-custom-pri');
+  /* 先给一版尺度正常的色体（ΣY = 1），再把 W 的 Y 拉到 50 */
+  const P = [[0.64, 0.33, 0.2], [0.30, 0.60, 0.7], [0.15, 0.06, 0.1], [0.3127, 0.329, 0.1]];
+  rows.forEach((r, i) => {
+    r.querySelector('[data-x]').value = String(P[i][0]);
+    r.querySelector('[data-y]').value = String(P[i][1]);
+    r.querySelector('[data-yv]').value = String(P[i][2]);
+  });
+  rows[3].querySelector('[data-yv]').dispatchEvent({ type: 'change', target: rows[3].querySelector('[data-yv]') });
+  env.flushRaf(48);
+
+  /* 先放大到 2×：接着色体尺度剧变时，补偿不能把 zoom 顶死在 2 上 */
+  const zoomBase = env.windowMock.__volState();
+  env.windowMock.__volSet({ dist: zoomBase.fitDist / 2 });
+  ok('Part A：缩放前置条件成立（zoom = 2）',
+    near(env.windowMock.__volState().zoom, 2, 1e-9), String(env.windowMock.__volState().zoom));
+
+  rows[3].querySelector('[data-yv]').value = '50';
+  rows[3].querySelector('[data-yv]').dispatchEvent({ type: 'change', target: rows[3].querySelector('[data-yv]') });
+  env.flushRaf(64);
+  const stZoom = env.windowMock.__volState();
+  ok('Part A：色体尺度剧变后 zoom 回到 1（不把画幅顶穿）',
+    near(stZoom.zoom, 1, 1e-12) && near(stZoom.dist, stZoom.fitDist, 1e-9),
+    `zoom=${stZoom.zoom} dist=${stZoom.dist} fitDist=${stZoom.fitDist}`);
+
+  const st = env.windowMock.__volState();
+  const bbox = env.windowMock.__vol.bbox;
+  const corners = [];
+  for (let c = 0; c < 8; c++) {
+    corners.push([bbox[(c & 1) ? 1 : 0][0], bbox[(c & 2) ? 1 : 0][1], bbox[(c & 4) ? 1 : 0][2]]);
+  }
+  const cp = Math.cos(st.pitch), sp = Math.sin(st.pitch);
+  const dir = [cp * Math.sin(st.yaw), sp, cp * Math.cos(st.yaw)];
+  function depthRange(s2) {
+    let lo = Infinity, hi = -Infinity;
+    for (const q of corners) {
+      const d = (q[0] - s2.fitCenter[0]) * dir[0] + (q[1] - s2.fitCenter[1]) * dir[1] +
+        (q[2] - s2.fitCenter[2]) * dir[2];
+      lo = Math.min(lo, s2.camDist - d);
+      hi = Math.max(hi, s2.camDist - d);
+    }
+    return { lo, hi };
+  }
+  ok('Part A：自定义 Y=50 的色体外接半径 > 20', st.fitRadius > 20, String(st.fitRadius));
+  ok('Part A：正交相机距离 = 2.5 × 半径（> 2 ×）',
+    st.camDist >= st.fitRadius * 2 - 1e-9 && near(st.camDist, Math.max(3.4, st.fitRadius * 2.5), 1e-9),
+    `camDist=${st.camDist} r=${st.fitRadius}`);
+  const orthoDepth = depthRange(st);
+  ok('Part A：正交近 / 远裁剪面完整包住所有顶点',
+    st.near < orthoDepth.lo && st.far > orthoDepth.hi && st.near === 0.05,
+    `near=${st.near} far=${st.far} depth=[${orthoDepth.lo.toFixed(2)}, ${orthoDepth.hi.toFixed(2)}]`);
+
+  /* 旋转视角不改变取景中心，顶点仍全部落在裁剪面内 */
+  env.windowMock.__volSet({ yaw: 1.05, pitch: 0.5 });
+  env.flushRaf(64);
+  const stR = env.windowMock.__volState();
+  ok('Part A：旋转后取景中心不变（绕色体中心转）',
+    near(stR.fitCenter[0], st.fitCenter[0], 1e-12) &&
+    near(stR.fitCenter[1], st.fitCenter[1], 1e-12) &&
+    near(stR.fitCenter[2], st.fitCenter[2], 1e-12));
+  const cpR = Math.cos(stR.pitch), spR = Math.sin(stR.pitch);
+  const dirR = [cpR * Math.sin(stR.yaw), spR, cpR * Math.cos(stR.yaw)];
+  let loR = Infinity, hiR = -Infinity;
+  for (const q of corners) {
+    const d = (q[0] - stR.fitCenter[0]) * dirR[0] + (q[1] - stR.fitCenter[1]) * dirR[1] +
+      (q[2] - stR.fitCenter[2]) * dirR[2];
+    loR = Math.min(loR, stR.camDist - d);
+    hiR = Math.max(hiR, stR.camDist - d);
+  }
+  ok('Part A：旋转后顶点仍不撞穿裁剪面', stR.near < loR && stR.far > hiR,
+    `near=${stR.near} far=${stR.far} depth=[${loR.toFixed(2)}, ${hiR.toFixed(2)}]`);
+
+  /* 透视：取消 d <= 12 硬上限 */
+  env.el('vol-proj').value = 'persp';
+  env.el('vol-proj').dispatchEvent({ type: 'change', target: env.el('vol-proj') });
+  env.flushRaf(80);
+  const stP = env.windowMock.__volState();
+  const cpP = Math.cos(stP.pitch), spP = Math.sin(stP.pitch);
+  const dirP = [cpP * Math.sin(stP.yaw), spP, cpP * Math.cos(stP.yaw)];
+  let loP = Infinity, hiP = -Infinity;
+  for (const q of corners) {
+    const d = (q[0] - stP.fitCenter[0]) * dirP[0] + (q[1] - stP.fitCenter[1]) * dirP[1] +
+      (q[2] - stP.fitCenter[2]) * dirP[2];
+    loP = Math.min(loP, stP.camDist - d);
+    hiP = Math.max(hiP, stP.camDist - d);
+  }
+  ok('Part A：透视距离超过旧上限 12 且 > 外接半径',
+    stP.fitDist > 12 && stP.fitDist > stP.fitRadius,
+    `fitDist=${stP.fitDist} r=${stP.fitRadius}`);
+  ok('Part A：透视近 / 远裁剪面完整包住所有顶点',
+    stP.near < loP && stP.far > hiP,
+    `near=${stP.near.toFixed(2)} far=${stP.far.toFixed(2)} depth=[${loP.toFixed(2)}, ${hiP.toFixed(2)}]`);
+}
+
+/* ---------- 12. 三维光谱轨迹自动关闭与屏蔽（无确认参考白 / 标尺不一致） ---------- */
+{
+  const env = createEnv('?voldebug=1&space=primaries-srgb-rec709&coord=lab');
+  const locChk = env.el('vol-ov-locus');
+  ok('光谱轨迹默认在 sRGB/Lab 可用且勾选',
+    locChk.disabled === false && locChk.checked === true &&
+    env.windowMock.__volState().locusValid === true);
+
+  // 切到 RGBW WLO（Yw = 1.5 ≠ 1）→ 自动关闭并禁用，图例移除，图层清零
+  env.el('vol-space').value = 'rgbw-sim';
+  env.el('vol-space').dispatchEvent({ type: 'change', target: env.el('vol-space') });
+  ok('RGBW CLO (Yw=1) 下光谱轨迹仍可用', locChk.disabled === false && locChk.checked === true);
+
+  env.el('vol-rgbw-ref').value = 'wlo';
+  env.el('vol-rgbw-ref').dispatchEvent({ type: 'change', target: env.el('vol-rgbw-ref') });
+  ok('RGBW WLO (Yw=1.5) 下自动关闭并屏蔽光谱轨迹开关',
+    locChk.disabled === true && locChk.checked === false &&
+    env.windowMock.__volState().locusValid === false &&
+    env.windowMock.__volState().locusReason === 'white-scale' &&
+    !env.windowMock.__vol.layers.some((l) => l.key === 'overlayLocus'));
+
+  // 切到自定义多基色 manual Y → 仍禁用
+  env.el('vol-space').value = 'custom-multi';
+  env.el('vol-space').dispatchEvent({ type: 'change', target: env.el('vol-space') });
+  ok('自定义多基色 auto/D65 恢复可用并还原用户原勾选态',
+    locChk.disabled === false && locChk.checked === true &&
+    env.windowMock.__volState().locusValid === true);
+
+  env.el('vol-custom-ymode').value = 'manual';
+  env.el('vol-custom-ymode').dispatchEvent({ type: 'change', target: env.el('vol-custom-ymode') });
+  ok('自定义多基色 manual-Y 自动关闭并屏蔽光谱轨迹开关',
+    locChk.disabled === true && locChk.checked === false &&
+    env.windowMock.__volState().locusReason === 'manual-y' &&
+    !env.windowMock.__vol.layers.some((l) => l.key === 'overlayLocus'));
+
+  // 切回 sRGB：自动解锁并恢复勾选
+  env.el('vol-space').value = 'primaries-srgb-rec709';
+  env.el('vol-space').dispatchEvent({ type: 'change', target: env.el('vol-space') });
+  ok('切回 sRGB/Lab 后自动解锁并恢复原勾选态',
+    locChk.disabled === false && locChk.checked === true &&
+    env.windowMock.__vol.layers.some((l) => l.key === 'overlayLocus'));
 }
 
 console.log(`${pass} passed, ${fails.length} failed`);

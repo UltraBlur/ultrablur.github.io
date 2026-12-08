@@ -58,6 +58,7 @@
               {{ range $spaces }}<option value="{{ .slug }}">{{ .title }}</option>{{ end }}
               <optgroup label="{{ cond $en "Custom" "自定义" }}">
                 <option value="custom-multi">{{ cond $en "Custom multi-primary…" "自定义多基色…" }}</option>
+                <option value="rgbw-sim">{{ cond $en "RGBW driving simulation…" "RGBW 驱动模拟…" }}</option>
               </optgroup>
             </select>
           </label>
@@ -157,6 +158,43 @@
               </div>
             </div>
           </details>
+        </div>
+
+        <div class="c-vol-custom c-vol-rgbw" data-vol-rgbw hidden>
+          <div class="c-vol-custom-top">
+            <label class="c-vol-custom-field">{{ cond $en "Base gamut" "基底色域" }}
+              <select id="vol-rgbw-base">
+                <option value="primaries-srgb-rec709">sRGB / Rec.709</option>
+                <option value="primaries-p3-d65">{{ cond $en "Display P3" "Display P3" }}</option>
+                <option value="primaries-rec2020">Rec.2020</option>
+              </select>
+            </label>
+            <label class="c-vol-custom-field">{{ cond $en "Driving algorithm" "驱动模式" }}
+              <select id="vol-rgbw-mode">
+                <option value="poynton" data-note="{{ cond $en "Adds white only where R + G + B > 2: primaries and secondaries stay exactly plain RGB, the white corner shoots out to 1 + β." "只在 R + G + B > 2 的白角补白：原色与间色与标准 RGB 完全一致，白角沿灰轴冲出 1 + β。" }}">{{ cond $en "White-corner boost (Poynton Fig. 9.3 / 1-DLP)" "白角尖锥 White Boost（Poynton Fig. 9.3 / 1-DLP）" }}</option>
+                <option value="additive" data-note="{{ cond $en "White replaces the smallest RGB channel: strictly additive, so the physical output equals plain RGB and only saves power." "白通道原样替代 RGB 最小值：严格加色，物理输出与标准 RGB 完全一致，只省电。" }}">{{ cond $en "Additive substitution (LG WOLED SDR)" "加色替代（LG WOLED SDR · 省电保真）" }}</option>
+                <option value="gain-clip" data-note="{{ cond $en "Gain all three channels by 1 + β, then let white carry the grey axis and clamp the RGB channels: the axis reaches the peak white while saturated colours lose luminance." "三通道先整体增益 1 + β，再由白通道承担灰轴、RGB 通道各自限幅：灰轴能到峰值白，高饱和色亮度被压下去。" }}">{{ cond $en "Gain & clip (WOLED HDR · WLO/CLO trade-off)" "增益削顶（WOLED HDR · WLO/CLO 权衡）" }}</option>
+                <option value="min-add" data-note="{{ cond $en "Naive W = min(R, G, B) added on top without subtracting from RGB: the grey axis is scaled by 1 + β and the white corner becomes a concave notch." "朴素叠加 W = min(R, G, B)，不从 RGB 里扣除：灰轴整体放大 1 + β，白角形成凹壳。" }}">{{ cond $en "Direct add W = min(R,G,B) (concave)" "直接叠加 W = min(R,G,B)（非加色凹壳）" }}</option>
+              </select>
+            </label>
+            <label class="c-vol-custom-field">{{ cond $en "Reference white" "参考白标尺" }}
+              <select id="vol-rgbw-ref" title="{{ cond $en "CLO: reference white = RGB full white (Y = 1), so the white corner rises above L* = 100. WLO: reference white = peak white (Y = 1 + β), so saturated colours visibly sag below L* = 100." "CLO：参考白取 RGB 满白（Y = 1），白角会冲出 L* = 100。WLO：参考白取峰值白（Y = 1 + β），高饱和色明显沉到 L* = 100 以下。" }}">
+                <option value="clo">CLO (Y = 1)</option>
+                <option value="wlo">{{ cond $en "WLO peak white (Y = 1 + β)" "WLO 峰值白（Y = 1 + β）" }}</option>
+              </select>
+            </label>
+            <label class="c-vol-check"><input type="checkbox" id="vol-rgbw-env" checked> {{ cond $en "Hardware envelope" "叠加硬件包络" }}</label>
+          </div>
+          <div class="c-vol-rgbw-beta">
+            <label class="c-vol-custom-field">{{ cond $en "White-channel gain" "白通道增益" }} β (W / RGB)
+              <input id="vol-rgbw-beta" type="range" min="0" max="2" step="0.05" value="0.50">
+              <span class="c-vol-rgbw-readout" id="vol-rgbw-beta-val">β = 0.50</span>
+            </label>
+          </div>
+          <div class="c-vol-custom-bottom">
+            <span class="c-vol-custom-status" data-vol-rgbw-status></span>
+          </div>
+          <p class="c-vol-rgbw-note">{{ cond $en "Input is 3-channel linear RGB (R, G, B) ∈ [0, 1]³. The surface is the physical XYZ volume the driving algorithm actually reaches; the wireframe is the hardware Zonotope with all four channels driven independently. Custom multi-primary shows that envelope directly." "输入是 3 通道线性 RGB (R, G, B) ∈ [0, 1]³。画出来的曲面是驱动算法实际达到的物理 XYZ 体积；线框是四通道各自独立驱动的硬件 Zonotope 外包络。「自定义多基色」画的就是那个外包络本身。" }}</p>
         </div>
 
         <div class="c-vol-controls c-ctl c-vol-controls--layers">

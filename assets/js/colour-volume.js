@@ -45,6 +45,10 @@
 
   /* 自定义多基色：不走 data/ 里的空间清单，由用户输入原色实时构造 */
   var CUSTOM_SLUG = 'custom-multi';
+  /* RGBW 驱动模拟：拿一个三原色基底色域，走驱动算法后的物理四通道体积 */
+  var RGBW_SLUG = 'rgbw-sim';
+  var RGBW_BASES = ['primaries-srgb-rec709', 'primaries-p3-d65', 'primaries-rec2020'];
+  var DEFAULT_RGBW = { base: 'primaries-srgb-rec709', mode: 'poynton', beta: 0.5, refScale: 'clo', env: true };
   var pageLang = (document.querySelector('.c-page') || {}).getAttribute
     ? document.querySelector('.c-page').getAttribute('data-lang') : 'zh';
   function T(zh, en) { return pageLang === 'en' ? en : zh; }
@@ -57,6 +61,7 @@
     weights: null
   };
   var customSpace = null;
+  var rgbwSpace = null;
 
   var spaceBySlug = {};
   spaces.forEach(function (s) { spaceBySlug[s.slug] = s; });
@@ -203,10 +208,14 @@
     grid: true,
     /* 叠加层：都画在当前色彩空间之上，彼此独立 */
     layers: { pointer: false, munsell: false, locus: true },
+    locusValid: true,
+    locusReason: '',
     /* xyY 专属：在 Y = 0 平面铺开二维 1931 xy 马蹄形图（只在该坐标下可见） */
     xyFloor: false,
     ref: '',          // 参考色域（另一个空间的 slug；'' = 无）
     points: false,    // Pointer 的 576 个实测点（默认关，太密）
+    /* RGBW 驱动模拟的当前配置（只在 primary === 'rgbw-sim' 时有意义） */
+    rgbw: null,
 
     cull: false,
     proj: 'ortho',       // 'persp' 透视 | 'ortho' 正交（默认正交：色体量级比较不吃透视缩放）
@@ -256,6 +265,57 @@
       if (data.names && data.names.length) sp.names = data.names.slice();
       return sp;
     } catch (e) { return null; }
+  }
+
+  /* RGBW 驱动模拟：基底三原色 + 驱动算法 + β + 参考白标尺 → 派生色体。
+     基底取不到（某个页面裁掉了 P3，或 URL 写错）时退回 sRGB，绝不空着。 */
+  function buildRgbwSpace(data) {
+    var d = data || DEFAULT_RGBW;
+    var base = spaceBySlug[d.base];
+    if (!base || !base.matrix || !base.primaries || base.primaries.length < 3) {
+      base = spaceBySlug['primaries-srgb-rec709'] || locusRef || spaces[0];
+    }
+    if (!base) return null;
+    try {
+      return geom.makeRgbwSimSpace({
+        slug: RGBW_SLUG,
+        title: T('RGBW 驱动模拟', 'RGBW driving simulation'),
+        baseSpace: base,
+        mode: d.mode,
+        beta: d.beta,
+        refScale: d.refScale
+      }, cfg.srgbMatrix, JMH);
+    } catch (e) { return null; }
+  }
+
+  /* URL 里只留一行：基底,算法,β,标尺,包络（如 primaries-srgb-rec709,poynton,0.50,clo,1） */
+  function encodeRgbw(s) {
+    if (!s) return '';
+    var beta = isFinite(s.beta) ? Number(s.beta) : DEFAULT_RGBW.beta;
+    return [s.base || DEFAULT_RGBW.base,
+      geom.RGBW_MODES.indexOf(s.mode) >= 0 ? s.mode : DEFAULT_RGBW.mode,
+      beta.toFixed(2),
+      s.refScale === 'wlo' ? 'wlo' : 'clo',
+      s.env ? '1' : '0'].join(',');
+  }
+
+  function decodeRgbw(raw) {
+    if (!raw) return null;
+    var parts = String(raw).split(',');
+    if (parts.length < 2) return null;
+    var base = parts[0];
+    if (RGBW_BASES.indexOf(base) < 0) base = DEFAULT_RGBW.base;
+    var mode = geom.RGBW_MODES.indexOf(parts[1]) >= 0 ? parts[1] : DEFAULT_RGBW.mode;
+    var beta = parseFloat(parts[2]);
+    if (!isFinite(beta)) beta = DEFAULT_RGBW.beta;
+    beta = Math.max(0, Math.min(2, beta));
+    return {
+      base: base,
+      mode: mode,
+      beta: beta,
+      refScale: parts[3] === 'wlo' ? 'wlo' : 'clo',
+      env: parts[4] !== '0'
+    };
   }
 
   function parseNumbers(text, need) {
@@ -541,6 +601,7 @@
      所以连 grew 的例外都不给——fitDist / fitHalfH / dist / zoom 一个数都不动。
      只有「不改色体、不改取景框」的开关才可以用这个选项。 */
   var customVersion = 0;
+  var rgbwVersion = 0;
   var primaryCache = null;
   var axesCache = {};
   var gridCache = null;
@@ -558,7 +619,10 @@
     var keepView = !!(opts && opts.keepView);
     var lockCamera = !!(opts && opts.lockCamera);
     var primary;
-    if (state.primary === CUSTOM_SLUG) {
+    if (state.primary === RGBW_SLUG) {
+      primary = rgbwSpace || buildRgbwSpace(state.rgbw || DEFAULT_RGBW);
+      rgbwSpace = primary;
+    } else if (state.primary === CUSTOM_SLUG) {
       primary = customSpace || buildCustomSpace(state.custom || DEFAULT_CUSTOM);
       customSpace = primary;
       if (primary) primary.primaries = (state.custom || DEFAULT_CUSTOM).primaries;
@@ -571,10 +635,14 @@
     var ptrNote = document.querySelector('[data-vol-pointer]');
     if (ptrNote) ptrNote.hidden = !state.layers.pointer;
     var coord = state.coord;
-    var N = Math.min(window.devicePixelRatio > 1.5 ? 24 : 30, 30);
+    /* RGBW 驱动模拟固定 30 段：白角尖锥与削顶折痕处的三角棱线要够锐利 */
+    var N = state.primary === RGBW_SLUG ? 30
+      : Math.min(window.devicePixelRatio > 1.5 ? 24 : 30, 30);
     var vopts = viewOpts();
     var envKey = envKeyOf(coord);
-    var primaryId = state.primary === CUSTOM_SLUG ? (CUSTOM_SLUG + ':' + customVersion) : state.primary;
+    var primaryId = state.primary === CUSTOM_SLUG ? (CUSTOM_SLUG + ':' + customVersion)
+      : state.primary === RGBW_SLUG ? (RGBW_SLUG + ':' + rgbwVersion)
+      : state.primary;
     var primaryKey = [primaryId, envKey, N].join('|');
 
     /* 坐标轴与取景变换只依赖 envKey，缓存复用 */
@@ -619,6 +687,17 @@
       state.fitLo = axEntry.boxLo.slice();
       state.fitHi = axEntry.boxHi.slice();
       extendFit(mesh.pos);
+      /* RGBW 驱动模拟的硬件包络比驱动色体大一圈，取景框始终把它算进去：
+         这样勾选 / 取消包络线框不会改取景，也不会让线框被画幅切掉。 */
+      if (primary.envelope) {
+        try {
+          var envMesh = geom.buildMultiSurface(primary.envelope, coord, 6, vopts);
+          if (envMesh && envMesh.pos && envMesh.pos.length) {
+            applyFrame(envMesh.pos, frame);
+            extendFit(envMesh.pos);
+          }
+        } catch (e3) { /* 包络只是辅助线框：算不出来就不参与取景 */ }
+      }
       var grew = false;
       for (var gk = 0; gk < 3; gk++) {
         if (state.fitLo[gk] < axEntry.boxLo[gk] - 1e-9 || state.fitHi[gk] > axEntry.boxHi[gk] + 1e-9) grew = true;
@@ -755,7 +834,11 @@
         return mp;
       }, [0.26, 0.26, 0.30, 0.5]);
     }
-    if (state.layers.locus && LOCUS3D && LOCUS3D.points && LOCUS3D.points.length > 2) {
+    var locusInfo = geom.locusAvailability ? geom.locusAvailability(primary, coord) : { valid: true, reason: '' };
+    state.locusValid = !!locusInfo.valid;
+    state.locusReason = locusInfo.reason || '';
+    syncLocusToggle(locusInfo);
+    if (state.layers.locus && state.locusValid && LOCUS3D && LOCUS3D.points && LOCUS3D.points.length > 2) {
       setLayerBuf('overlayLocus', envKey, function () {
         var lp = [], lprev = null, lfirst = null;
         for (var li = 0; li < LOCUS3D.points.length; li++) {
@@ -805,7 +888,16 @@
         }
       }
     }
-    ['overlayPointer', 'overlayMunsell', 'overlayLocus', 'overlayRef'].forEach(function (k) {
+    /* RGBW 驱动模拟：硬件四通道全开张成的 Zonotope 包络。驱动算法的输出永远在它
+       里面，叠一层线框就能一眼看出「算法把哪块光学能力丢掉了」。 */
+    if (state.primary === RGBW_SLUG && state.rgbw && state.rgbw.env &&
+        primary.envelope && primary.envelope.dim === 3) {
+      var envSpace = primary.envelope;
+      setLayerBuf('overlayRgbwEnv', envKey + '|v' + rgbwVersion, function () {
+        return geom.buildMultiGrid(envSpace, coord, 8, vopts).pos;
+      }, [0.29, 0.42, 0.62, 0.55]);
+    }
+    ['overlayPointer', 'overlayMunsell', 'overlayLocus', 'overlayRef', 'overlayRgbwEnv'].forEach(function (k) {
       if (!liveLayers[k] && buffers[k]) { buffers[k].count = 0; lastUploaded[k] = ''; }
     });
     state.layerPos = activeLayers.map(function (sp) { return sp.pos; });
@@ -906,12 +998,24 @@
         requestRender();
       };
       window.__volState = function () {
+        var clip = clipPlanes();
         return {
           proj: state.proj, yaw: state.yaw, pitch: state.pitch,
           dist: state.dist, zoom: state.zoom,
           fitDist: state.fitDist, fitHalfH: state.fitHalfH,
+          fitCenter: viewCenter().slice(), fitRadius: viewRadius(),
+          camDist: clip.dist, near: clip.near, far: clip.far,
           missing: state.mesh ? state.mesh.missing : null,
-          repaired: state.mesh ? state.mesh.repaired : null
+          repaired: state.mesh ? state.mesh.repaired : null,
+          primary: state.primary,
+          rgbw: state.rgbw ? {
+            base: state.rgbw.base, mode: state.rgbw.mode, beta: state.rgbw.beta,
+            refScale: state.rgbw.refScale, env: state.rgbw.env
+          } : null,
+          wlo: rgbwSpace ? rgbwSpace.wlo : null,
+          clo: rgbwSpace ? rgbwSpace.clo : null,
+          locusValid: state.locusValid,
+          locusReason: state.locusReason
         };
       };
       window.__volAxes = axes;
@@ -959,16 +1063,34 @@
         bb[(c & 4) ? 1 : 0][2]
       ]);
     }
+    /* 取景框的中心与外接球半径：相机绕着它转、近远裁剪面按它算。
+       内置色彩空间下这两个数接近 [0,0,0] / 1，对旧视图没有视觉回归。 */
+    var fc = [
+      (bb[0][0] + bb[1][0]) * 0.5,
+      (bb[0][1] + bb[1][1]) * 0.5,
+      (bb[0][2] + bb[1][2]) * 0.5
+    ];
+    var fr = 0.5 * Math.hypot(bb[1][0] - bb[0][0], bb[1][1] - bb[0][1], bb[1][2] - bb[0][2]) || 1;
+    state.fitCenter = fc;
+    state.fitRadius = fr;
+
     var aspect = canvas.width / Math.max(1, canvas.height);
     var cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
     var dir = [cp * Math.sin(state.yaw), sp, cp * Math.cos(state.yaw)];
     var up = orbitUp(state.yaw, state.pitch);
 
-    var best = 12;
-    for (var d = 1.4; d <= 12; d += 0.05) {
-      var eye = [dir[0] * d, dir[1] * d, dir[2] * d];
-      var view = lookAt(eye, [0, 0, 0], up);
-      var proj = perspective(30 * Math.PI / 180, aspect, Math.max(0.05, d - 1.35), d + 2.4);
+    /* 透视距离按半径定搜索区间：色体再大也找得到「刚好装下」的距离。
+       步长按比例给，迭代次数恒定 ~200 次，不会因为色体大而变卡。 */
+    var dMin = Math.max(1.4, fr * 1.35);
+    var dMax = Math.max(12, fr * 12);
+    var steps = 200;
+    var best = dMax;
+    for (var si = 0; si <= steps; si++) {
+      var d = dMin + (dMax - dMin) * si / steps;
+      var eye = [fc[0] + dir[0] * d, fc[1] + dir[1] * d, fc[2] + dir[2] * d];
+      var view = lookAt(eye, fc, up);
+      var proj = perspective(30 * Math.PI / 180, aspect,
+        Math.max(0.05, d - fr * 1.5), d + fr * 2.5);
       var vp = mul4(proj, view);
       var worst = 0;
       for (var ci = 0; ci < corners.length; ci++) {
@@ -983,12 +1105,13 @@
     }
 
     // 正交：角点转到视空间后，取横向/纵向需要的最大半高
-    var rot = lookAt([dir[0] * 10, dir[1] * 10, dir[2] * 10], [0, 0, 0], up);
+    var rot = lookAt([fc[0] + dir[0] * 10, fc[1] + dir[1] * 10, fc[2] + dir[2] * 10], fc, up);
     var need = 1e-3;
     for (var ci2 = 0; ci2 < corners.length; ci2++) {
       var p1 = corners[ci2];
-      var vx = rot[0] * p1[0] + rot[4] * p1[1] + rot[8] * p1[2];
-      var vy = rot[1] * p1[0] + rot[5] * p1[1] + rot[9] * p1[2];
+      var ox = p1[0] - fc[0], oy = p1[1] - fc[1], oz = p1[2] - fc[2];
+      var vx = rot[0] * ox + rot[4] * oy + rot[8] * oz;
+      var vy = rot[1] * ox + rot[5] * oy + rot[9] * oz;
       need = Math.max(need, Math.abs(vy), Math.abs(vx) / aspect);
     }
     state.fitDist = best;
@@ -1044,32 +1167,58 @@
     requestRender();
   }
 
-  /* 透视相机离中心不能太近：色体被 frame 归一化到半径约 1，
-     距离小于 1 时近平面会把它切开（看起来又像破面）。所以缩放到头就停住。 */
-  function cameraDistance() {
-    if (state.proj === 'ortho') return ORTHO_EYE;
-    return Math.max(1.3, state.dist);
+  /* 相机取景框：中心与外接球半径。内置空间下中心 ≈ [0,0,0]、半径 ≈ 1，
+     大尺度色体（多基色把某个 Y 拉到几十、RGBW 峰值白放大）时这套数会跟着变大，
+     近远裁剪面与正交相机距离都按它算，不再写死「半径约 1」。 */
+  function viewCenter() {
+    var c = state.fitCenter;
+    return (c && isFinite(c[0]) && isFinite(c[1]) && isFinite(c[2])) ? c : [0, 0, 0];
   }
+  function viewRadius() {
+    var r = state.fitRadius;
+    return (isFinite(r) && r > 1e-6) ? r : 1;
+  }
+  /* 正交相机放在 2.5 倍半径之外：远平面 2×eye，物体后侧（eye + r）永远在远平面内 */
+  function orthoEyeDist() {
+    return Math.max(ORTHO_EYE, viewRadius() * 2.5);
+  }
+  /* 透视相机离外接球心不能太近：太近时近平面会把色体切开（看起来像破面）。 */
+  function perspDistance() {
+    return Math.max(Math.max(1.3, viewRadius() * 1.25), state.dist);
+  }
+  /* 当前投影的相机距离与近远裁剪面——draw 与调试读数共用一份，避免两处漂移 */
+  function clipPlanes() {
+    var r = viewRadius();
+    if (state.proj === 'ortho') {
+      var e = orthoEyeDist();
+      return { near: 0.05, far: 2 * e, dist: e };
+    }
+    var d = perspDistance();
+    return { near: Math.max(0.05, d - r * 1.5), far: d + r * 2.5, dist: d };
+  }
+
+  function cameraDistance() { return clipPlanes().dist; }
 
   function cameraEye() {
     var d = cameraDistance();
+    var c = viewCenter();
     var cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
-    return [d * cp * Math.sin(state.yaw), d * sp, d * cp * Math.cos(state.yaw)];
+    return [c[0] + d * cp * Math.sin(state.yaw), c[1] + d * sp, c[2] + d * cp * Math.cos(state.yaw)];
   }
 
   function draw() {
     dirty = false;
     var aspect = canvas.width / Math.max(1, canvas.height);
     var eye = cameraEye();
+    var center = viewCenter();
+    var clip = clipPlanes();
     var proj;
     if (state.proj === 'ortho') {
-      proj = ortho(state.fitHalfH / state.zoom, aspect, 0.05, 2 * ORTHO_EYE);
+      proj = ortho(state.fitHalfH / state.zoom, aspect, clip.near, clip.far);
     } else {
-      var d = cameraDistance();
-      var near = Math.max(0.05, d - 1.35);
-      proj = perspective(30 * Math.PI / 180, aspect, near, d + 2.4);
+      proj = perspective(30 * Math.PI / 180, aspect, clip.near, clip.far);
     }
-    var view = lookAt(eye, [0, 0, 0], orbitUp(state.yaw, state.pitch));
+    var view = lookAt(eye, center, orbitUp(state.yaw, state.pitch));
     VP = mul4(proj, view);
 
     gl.clearColor(1, 1, 1, 1);
@@ -1124,6 +1273,7 @@
        被色体挡住就没法对照了（光谱轨迹在三角形里的那一段尤其明显） */
     gl.disable(gl.DEPTH_TEST);
     drawLines('overlayRef');
+    drawLines('overlayRgbwEnv');
     drawLines('overlayLocus');
     drawLines('overlayMacadam');
     drawLines('overlayPointer');
@@ -2117,6 +2267,21 @@
     return true;
   }
 
+  /* 重建后守住正交画面的视觉比例：色体尺寸变化不大就按 fitHalfH 补偿 zoom；
+     变化剧烈（例如把某个 Y 从 1 拉到 50）就不硬撑，直接回到 zoom = 1，
+     让拉长后的完整色体始终居中装在画布里。 */
+  function keepViewAfterRebuild(wasSame, keepHalfH) {
+    if (!wasSame || state.proj !== 'ortho' || !(keepHalfH > 0)) return;
+    var ratio = state.fitHalfH / keepHalfH;
+    if (ratio >= 0.65 && ratio <= 1.5) {
+      state.zoom = clampZoom(ratio);
+    } else {
+      state.zoom = 1;
+    }
+    state.dist = state.fitDist / state.zoom;
+    requestRender();
+  }
+
   function applyCustom(opts) {
     var resetSplit = !!(opts && opts.resetSplit);
     /* 已经是自定义空间时（用户改了坐标再点应用），保持画面比例：
@@ -2257,12 +2422,10 @@
       }, mode);
     }
     syncCustomPanel();
+    syncRgbwPanel();
+    updateRgbwReadout();
     rebuild();
-    if (wasCustom && state.proj === 'ortho' && keepHalfH > 0) {
-      state.zoom = clampZoom(state.fitHalfH / keepHalfH);
-      state.dist = state.fitDist / state.zoom;
-      requestRender();
-    }
+    keepViewAfterRebuild(wasCustom, keepHalfH);
     if (!live || commit) persistState();
   }
 
@@ -2311,6 +2474,8 @@
         weights: (cur && cur.length === keep.length) ? cur : ws
       });
       syncYButtons();
+      if (customSpace) customSpace.explicitWeights = true;
+      rebuild({ lockCamera: true });
       setStatus(T('全手动输入 Y：参考白单独选，不约束各基色 Y',
         'Manual Y (free): the reference white is chosen separately and does not constrain primary Y'));
       return;
@@ -2459,6 +2624,117 @@
     applyCustom({ resetSplit: autoYOn() });
   });
 
+  /* ---------- RGBW 驱动模拟面板 ---------- */
+
+  var rgbwPanel = document.querySelector('[data-vol-rgbw]');
+  var rgbwStatusEl = document.querySelector('[data-vol-rgbw-status]');
+
+  function rgbwEl(id) { return document.getElementById(id); }
+
+  function readRgbwControls() {
+    var baseEl = rgbwEl('vol-rgbw-base');
+    var modeEl = rgbwEl('vol-rgbw-mode');
+    var refEl = rgbwEl('vol-rgbw-ref');
+    var betaEl = rgbwEl('vol-rgbw-beta');
+    var envEl = rgbwEl('vol-rgbw-env');
+    var base = baseEl ? baseEl.value : DEFAULT_RGBW.base;
+    if (RGBW_BASES.indexOf(base) < 0) base = DEFAULT_RGBW.base;
+    var mode = modeEl ? modeEl.value : DEFAULT_RGBW.mode;
+    if (geom.RGBW_MODES.indexOf(mode) < 0) mode = DEFAULT_RGBW.mode;
+    var beta = betaEl ? parseFloat(betaEl.value) : DEFAULT_RGBW.beta;
+    if (!isFinite(beta)) beta = DEFAULT_RGBW.beta;
+    return {
+      base: base,
+      mode: mode,
+      beta: Math.max(0, Math.min(2, beta)),
+      refScale: refEl && refEl.value === 'wlo' ? 'wlo' : 'clo',
+      env: envEl ? !!envEl.checked : true
+    };
+  }
+
+  function fillRgbwPanel(data) {
+    var d = data || DEFAULT_RGBW;
+    var baseEl = rgbwEl('vol-rgbw-base');
+    if (baseEl) baseEl.value = RGBW_BASES.indexOf(d.base) >= 0 ? d.base : DEFAULT_RGBW.base;
+    var modeEl = rgbwEl('vol-rgbw-mode');
+    if (modeEl) modeEl.value = geom.RGBW_MODES.indexOf(d.mode) >= 0 ? d.mode : DEFAULT_RGBW.mode;
+    var refEl = rgbwEl('vol-rgbw-ref');
+    if (refEl) refEl.value = d.refScale === 'wlo' ? 'wlo' : 'clo';
+    var betaEl = rgbwEl('vol-rgbw-beta');
+    if (betaEl) betaEl.value = String(Math.max(0, Math.min(2, isFinite(d.beta) ? d.beta : DEFAULT_RGBW.beta)));
+    var envEl = rgbwEl('vol-rgbw-env');
+    if (envEl) envEl.checked = d.env !== false;
+    updateRgbwReadout();
+  }
+
+  /* 状态栏：CLO / WLO 与当前算法的物理特征（特征句取自下拉项的 data-note，中英同源） */
+  function updateRgbwReadout() {
+    var sp = rgbwSpace;
+    var data = state.rgbw || DEFAULT_RGBW;
+    var betaEl = rgbwEl('vol-rgbw-beta-val');
+    if (betaEl) betaEl.textContent = 'β = ' + Number(data.beta).toFixed(2);
+    if (!rgbwStatusEl) return;
+    if (state.primary !== RGBW_SLUG || !sp) { rgbwStatusEl.textContent = ''; return; }
+    var txt = 'CLO = ' + sp.clo.toFixed(2) + ' · WLO = ' + sp.wlo.toFixed(2) +
+      ' · WLO / CLO = ' + (sp.wlo / sp.clo).toFixed(2) + '×';
+    var modeEl = rgbwEl('vol-rgbw-mode');
+    var note = '';
+    if (modeEl) {
+      for (var i = 0; i < modeEl.options.length; i++) {
+        if (modeEl.options[i].value === sp.mode) {
+          note = modeEl.options[i].getAttribute('data-note') || '';
+          break;
+        }
+      }
+    }
+    if (note) txt += ' · ' + note;
+    rgbwStatusEl.textContent = txt;
+  }
+
+  function syncRgbwPanel() {
+    if (rgbwPanel) rgbwPanel.hidden = state.primary !== RGBW_SLUG;
+  }
+
+  /* 全实时：改控件立刻重建色体；拖 β 滑块时不写 URL，松手（change）才落盘 */
+  function applyRgbw(opts) {
+    var live = !!(opts && opts.live);
+    var commit = !!(opts && opts.commit);
+    var wasSim = state.primary === RGBW_SLUG && !!rgbwSpace;
+    var keepHalfH = (wasSim && state.fitHalfH > 0 && isFinite(state.fitHalfH))
+      ? state.fitHalfH / state.zoom : 0;
+    state.rgbw = readRgbwControls();
+    var sp = buildRgbwSpace(state.rgbw);
+    if (!sp) return;
+    rgbwSpace = sp;
+    rgbwVersion++;
+    state.primary = RGBW_SLUG;
+    if (primarySel) primarySel.value = RGBW_SLUG;
+    if (!live) fillRgbwPanel(state.rgbw);
+    syncRgbwPanel();
+    updateRgbwReadout();
+    rebuild();
+    keepViewAfterRebuild(wasSim, keepHalfH);
+    if (!live || commit) persistState();
+  }
+
+  bind('vol-rgbw-base', 'change', function () { applyRgbw(); });
+  bind('vol-rgbw-mode', 'change', function () { applyRgbw(); });
+  bind('vol-rgbw-ref', 'change', function () { applyRgbw(); });
+  bind('vol-rgbw-env', 'change', function () {
+    if (!state.rgbw) state.rgbw = readRgbwControls();
+    var envEl = rgbwEl('vol-rgbw-env');
+    state.rgbw.env = envEl ? !!envEl.checked : true;
+    /* 包络只是一层线框：不动色体也不动取景框 */
+    rebuild({ lockCamera: true });
+    persistState();
+  });
+  bind('vol-rgbw-beta', 'input', function () {
+    applyRgbw({ live: true });
+  });
+  bind('vol-rgbw-beta', 'change', function () {
+    applyRgbw({ live: true, commit: true });
+  });
+
   var refSel = bind('vol-ref', 'change', function (e) {
     state.ref = e.target.value || '';
     /* 参考色域只多/少一条线框：取景框本来就按坐标系定，不需要重取景 */
@@ -2471,7 +2747,15 @@
     if (state.primary === CUSTOM_SLUG && !customSpace) {
       customSpace = buildCustomSpace(state.custom || DEFAULT_CUSTOM);
     }
+    if (state.primary === RGBW_SLUG && !rgbwSpace) {
+      state.rgbw = state.rgbw || readRgbwControls();
+      rgbwSpace = buildRgbwSpace(state.rgbw);
+      rgbwVersion++;
+      fillRgbwPanel(state.rgbw);
+    }
+    updateRgbwReadout();
     syncCustomPanel();
+    syncRgbwPanel();
     /* 同一坐标下换色彩空间：不动取景与刻度，色体该多大就多大，便于比较体积 */
     rebuild({ keepView: true });
     persistState();
@@ -2546,13 +2830,16 @@
     }
     addItem('is-solid', T('实体 · ', 'Solid · ') + primaryName);
     if (hasRef) addItem('is-ref', T('线框 · ', 'Wireframe · ') + refName);
+    if (state.primary === RGBW_SLUG && state.rgbw && state.rgbw.env) {
+      addItem('is-env', T('线框 · 物理 Zonotope 包络', 'Wireframe · Hardware Zonotope envelope'));
+    }
     if (state.layers.pointer && pointerSpace) {
       addItem('is-pointer', "Pointer's Gamut" + (state.points ? T('（含 576 格点）', ' (+576 pts)') : ''));
     }
     if (state.layers.munsell && MUNSELL && MUNSELL.points) {
       addItem('is-munsell', 'Munsell 2734');
     }
-    if (state.layers.locus && LOCUS3D && LOCUS3D.points) {
+    if (state.layers.locus && state.locusValid && LOCUS3D && LOCUS3D.points) {
       addItem('is-locus', T('光谱轨迹', 'Spectral locus'));
     }
     if (state.coord === 'xyy' && state.xyFloor && LOCUS3D && LOCUS3D.points) {
@@ -2621,6 +2908,52 @@
     rebuild({ lockCamera: true });
   });
 
+  var origLocusTitle = null;
+  function locusDisabledText(reason) {
+    if (reason === 'low-dim') {
+      return T('当前基色不足三维，无法构成参考白，三维光谱轨迹无物理意义，已自动关闭。',
+        'Fewer than 3 independent primaries cannot form a reference white; 3D spectral locus is disabled.');
+    }
+    if (reason === 'sum-white' || reason === 'manual-y') {
+      return T('全手动输入 Y 模式下未按标准参考白定标，三维光谱轨迹（555 nm = 1）无物理意义，已自动关闭。',
+        'Manual Y mode has no calibrated standard reference white; 3D spectral locus (555 nm = 1) is disabled.');
+    }
+    if (reason === 'white-scale') {
+      return T('当前参考白亮度 Yw ≠ 1，与三维光谱轨迹（555 nm = 1）标尺不一致，已自动关闭。',
+        'Current reference white luminance Yw ≠ 1 does not match the 3D spectral locus scale (555 nm = 1); disabled.');
+    }
+    if (reason === 'non-d65') {
+      return T('当前空间参考白不是 D65，而三维光谱轨迹固定按 D65 换算，在此坐标系下无物理意义，已自动关闭。',
+        'Current space white is not D65 while the 3D spectral locus uses D65; disabled in this white-dependent coordinate.');
+    }
+    return T('当前状态下三维光谱轨迹无物理意义，已自动关闭。',
+      '3D spectral locus has no physical meaning in the current state; disabled.');
+  }
+
+  function syncLocusToggle(info) {
+    var el = document.getElementById('vol-ov-locus');
+    if (!el) return;
+    if (origLocusTitle === null) {
+      origLocusTitle = el.getAttribute ? (el.getAttribute('title') || '') : (el.title || '');
+    }
+    var valid = !info || info.valid !== false;
+    var label = el.parentNode;
+    el.disabled = !valid;
+    el.checked = valid ? !!state.layers.locus : false;
+    if (valid) {
+      if (el.setAttribute) el.setAttribute('title', origLocusTitle);
+      else el.title = origLocusTitle;
+      if (label && label.classList) label.classList.remove('is-disabled');
+      if (label && label.removeAttribute) label.removeAttribute('title');
+    } else {
+      var msg = locusDisabledText(info.reason);
+      if (el.setAttribute) el.setAttribute('title', msg);
+      else el.title = msg;
+      if (label && label.classList) label.classList.add('is-disabled');
+      if (label && label.setAttribute) label.setAttribute('title', msg);
+    }
+  }
+
   /* 叠加层开关：先读一遍 HTML 的初始状态，再逐个绑定。
      取景框始终包含三层的范围（见 rebuild 里的 overlayExtent），开关只是画不画，
      所以锁死相机：旋转过视角之后勾选/取消，画面原地不动，方便比对。 */
@@ -2628,6 +2961,10 @@
     var el = document.getElementById('vol-ov-' + key);
     if (el) state.layers[key] = el.checked;
     bind('vol-ov-' + key, 'change', function (e) {
+      if (key === 'locus' && !state.locusValid) {
+        e.target.checked = false;
+        return;
+      }
       state.layers[key] = e.target.checked;
       rebuild({ lockCamera: true });
       persistState();
@@ -2676,6 +3013,7 @@
       rh: state.rightHanded ? '1' : '0',
       mp: (state.primary === CUSTOM_SLUG || state.ref === CUSTOM_SLUG) && state.custom
         ? geom.encodeMulti(state.custom) : '',
+      rgbw: state.primary === RGBW_SLUG && state.rgbw ? encodeRgbw(state.rgbw) : '',
       lum: String(LUM),
       sur: COND.surround,
       la: String(COND.laFactor),
@@ -2711,6 +3049,20 @@
     if ((state.primary === CUSTOM_SLUG || state.ref === CUSTOM_SLUG) && !customSpace) {
       customSpace = buildCustomSpace(state.custom || DEFAULT_CUSTOM);
       customVersion++;
+    }
+
+    /* RGBW 驱动模拟：URL 只带一行配置，冷启动时按它重建派生色体 */
+    state.rgbw = decodeRgbw(q.rgbw) || {
+      base: DEFAULT_RGBW.base,
+      mode: DEFAULT_RGBW.mode,
+      beta: DEFAULT_RGBW.beta,
+      refScale: DEFAULT_RGBW.refScale,
+      env: DEFAULT_RGBW.env
+    };
+    rgbwSpace = null;
+    if (state.primary === RGBW_SLUG) {
+      rgbwSpace = buildRgbwSpace(state.rgbw);
+      rgbwVersion++;
     }
 
     var spaceEl = document.getElementById('vol-space');
@@ -2766,6 +3118,9 @@
     syncYButtons();
     syncWhiteControls();
     syncCustomPanel();
+    fillRgbwPanel(state.rgbw);
+    syncRgbwPanel();
+    updateRgbwReadout();
     if (!isInit) {
       rebuild();
       requestRender();
@@ -2789,7 +3144,7 @@
   var QS = window.ToolState ? {
     space: {
       type: 'string',
-      values: spaces.map(function (s) { return s.slug; }).concat([CUSTOM_SLUG]),
+      values: spaces.map(function (s) { return s.slug; }).concat([CUSTOM_SLUG, RGBW_SLUG]),
       default: state.primary
     },
     coord: { type: 'string', values: coordSel ? Array.prototype.map.call(coordSel.options, function (o) { return o.value; }) : ['lab'], default: 'lab' },
@@ -2798,6 +3153,7 @@
     xyf: { type: 'string', values: ['0', '1'], default: '0' },
     rh: { type: 'string', values: ['0', '1'], default: '0' },
     mp: { type: 'string', default: '' },
+    rgbw: { type: 'string', default: '' },
     ref: {
       type: 'string',
       values: [''].concat(spaces.map(function (s) { return s.slug; }), [CUSTOM_SLUG]),
@@ -2813,12 +3169,20 @@
     applyQueryState(window.ToolState.parse(QS, window.location.search), true);
   } else {
     if (state.primary === CUSTOM_SLUG) customSpace = buildCustomSpace(state.custom || DEFAULT_CUSTOM);
+    state.rgbw = {
+      base: DEFAULT_RGBW.base, mode: DEFAULT_RGBW.mode, beta: DEFAULT_RGBW.beta,
+      refScale: DEFAULT_RGBW.refScale, env: DEFAULT_RGBW.env
+    };
+    if (state.primary === RGBW_SLUG) { rgbwSpace = buildRgbwSpace(state.rgbw); rgbwVersion++; }
     updateCoordNote();
     updateCondVisibility();
     renderCustomRows(DEFAULT_CUSTOM);
     syncYButtons();
     syncWhiteControls();
     syncCustomPanel();
+    fillRgbwPanel(state.rgbw);
+    syncRgbwPanel();
+    updateRgbwReadout();
   }
 
   window.addEventListener('popstate', function () {

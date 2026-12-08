@@ -638,6 +638,185 @@ ok('自动模式 <3 基色：权重均分兜底', fallback1.dim === 1 && near(fa
     encA);
 }
 
+/* ---------- 17. RGBW 驱动模拟：算法、派生色体、物理包络 ---------- */
+{
+  const baseEntry = {
+    slug: 'primaries-srgb-rec709', title: 'sRGB / Rec.709',
+    primaries: [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06]], white: D65,
+    matrix: SRGB_M
+  };
+  const baseSpace = Geom.makeSpace(baseEntry, SRGB_M, JMh);
+  const mv = (v) => [
+    SRGB_M[0][0] * v[0] + SRGB_M[0][1] * v[1] + SRGB_M[0][2] * v[2],
+    SRGB_M[1][0] * v[0] + SRGB_M[1][1] * v[1] + SRGB_M[1][2] * v[2],
+    SRGB_M[2][0] * v[0] + SRGB_M[2][1] * v[1] + SRGB_M[2][2] * v[2]
+  ];
+  const rgbw = (mode, beta, refScale) => Geom.makeRgbwSimSpace(
+    { baseSpace, mode, beta, refScale }, SRGB_M, JMh);
+
+  ok('RGBW：导出四种驱动算法', Geom.RGBW_MODES.length === 4 &&
+    ['poynton', 'additive', 'gain-clip', 'min-add'].every((m) => Geom.RGBW_MODES.indexOf(m) >= 0),
+    JSON.stringify(Geom.RGBW_MODES));
+
+  /* poynton：只在 R + G + B > 2 的白角补白，原色 / 间色不改 */
+  for (const rgb of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [0, 1, 1], [1, 0, 1]]) {
+    const d = Geom.driveRgbw('poynton', rgb, 0.5);
+    ok('poynton：原色 / 间色 w = 0 且 RGB 原样输出',
+      d[3] === 0 && near(d[0], rgb[0], 1e-12) && near(d[1], rgb[1], 1e-12) && near(d[2], rgb[2], 1e-12),
+      d.join(', '));
+  }
+  const dWhite = Geom.driveRgbw('poynton', [1, 1, 1], 0.5);
+  ok('poynton：纯白四通道全开', dWhite.every((v) => near(v, 1, 1e-12)), dWhite.join(', '));
+
+  /* 每种算法的纯白亮度都必须等于 WLO */
+  for (const mode of Geom.RGBW_MODES) {
+    const sp = rgbw(mode, 0.5, 'clo');
+    const white = sp.toXYZ([1, 1, 1]);
+    ok(`${mode}：纯白 Y = WLO = ${sp.wlo}`,
+      near(white[1], sp.wlo, 1e-9) && near(sp.wlo, mode === 'additive' ? 1 : 1.5, 1e-12),
+      `Y=${white[1]} wlo=${sp.wlo}`);
+    ok(`${mode}：CLO 恒为 1`, near(sp.clo, 1, 1e-12), String(sp.clo));
+  }
+
+  /* additive：严格加色，物理 XYZ 与标准 RGB 完全一致 */
+  let addWorst = 0;
+  for (let i = 0; i < 40; i++) {
+    const rgb = [(i * 37 % 97) / 96, (i * 53 % 89) / 88, (i * 71 % 83) / 82];
+    const got = rgbw('additive', 0.5, 'clo').toXYZ(rgb);
+    const ref = mv(rgb);
+    addWorst = Math.max(addWorst, Math.hypot(got[0] - ref[0], got[1] - ref[1], got[2] - ref[2]));
+    const d = Geom.driveRgbw('additive', rgb, 0.5);
+    ok(`additive：驱动值全在 [0,1]（样本 ${i}）`, d.every((v) => v >= -1e-12 && v <= 1 + 1e-12), d.join(', '));
+  }
+  ok('additive：物理输出 = 标准 sRGB（< 1e-12）', addWorst < 1e-12, addWorst.toExponential(2));
+
+  /* gain-clip：白到 1.5、红不变、中灰线性放大 */
+  const gc = rgbw('gain-clip', 0.5, 'clo');
+  const gcRed = gc.toXYZ([1, 0, 0]);
+  ok('gain-clip：纯红仍 = 1.0 × R（不超物理上限）',
+    near(gcRed[0], SRGB_M[0][0], 1e-12) && near(gcRed[1], SRGB_M[1][0], 1e-12),
+    gcRed.map((v) => v.toFixed(6)).join(', '));
+  const gcGrey = gc.toXYZ([0.5, 0.5, 0.5]);
+  ok('gain-clip：中灰 [0.5]³ 放大到 0.75 × W_D65',
+    near(gcGrey[1], 0.75, 1e-12) && near(gcGrey[0] / gcGrey[1], 0.9504559270516716, 1e-9),
+    gcGrey.map((v) => v.toFixed(6)).join(', '));
+
+  /* min-add：灰轴被放大成 (1 + β)·t，原色不变 */
+  const ma = rgbw('min-add', 0.5, 'clo');
+  for (const t of [0.2, 0.5, 0.8]) {
+    const g = ma.toXYZ([t, t, t]);
+    ok(`min-add：灰轴 ${t} → ${(1.5 * t).toFixed(3)} × W`,
+      near(g[1], 1.5 * t, 1e-9), String(g[1]));
+  }
+  const maRed = ma.toXYZ([1, 0, 0]);
+  ok('min-add：纯红与标准 RGB 一致', near(maRed[1], SRGB_M[1][0], 1e-12), String(maRed[1]));
+
+  /* 参考白标尺：WLO 时纯白落在 L* = 100，CLO 时冲到 100 以上 */
+  const simOpts = Object.assign({}, opts);
+  const labWlo = Geom.pointFor(rgbw('poynton', 0.5, 'wlo'), 'lab', [1, 1, 1], simOpts);
+  const labClo = Geom.pointFor(rgbw('poynton', 0.5, 'clo'), 'lab', [1, 1, 1], simOpts);
+  ok('rgbw-sim / WLO：纯白 Lab = (0, 100, 0)',
+    labWlo && near(labWlo[0], 0, 1e-6) && near(labWlo[1], 100, 1e-6) && near(labWlo[2], 0, 1e-6),
+    labWlo && labWlo.map((v) => v.toFixed(6)).join(', '));
+  ok('rgbw-sim / CLO：纯白 L* > 100（超白）', labClo && labClo[1] > 100, labClo && labClo[1].toFixed(3));
+
+  /* 曲面封闭性：四种算法 × 六个坐标 */
+  for (const mode of Geom.RGBW_MODES) {
+    for (const refScale of ['clo', 'wlo']) {
+      const sp = rgbw(mode, 0.5, refScale);
+      for (const coord of ['xyz', 'xyy', 'lab', 'oklab', 'cam16', 'jmh']) {
+        const mesh = Geom.buildSurface(sp, coord, 12, simOpts);
+        let finite = true;
+        for (let i = 0; i < mesh.pos.length; i++) if (!isFinite(mesh.pos[i])) { finite = false; break; }
+        ok(`${mode}/${refScale}/${coord}：曲面封闭且有限`,
+          mesh.missing === 0 && finite && mesh.pos.length > 0,
+          `missing=${mesh.missing} finite=${finite}`);
+      }
+    }
+  }
+
+  /* 物理包络：驱动输出必须落在四通道全开的 zonotope 里。
+     判定用支撑函数：对任意方向 u，u·p ≤ Σ_k max(0, u·g_k) 即在体内。 */
+  const env = rgbw('poynton', 0.5, 'clo').envelope;
+  ok('包络：四基色 zonotope 是三维体积', env && env.dim === 3 && env.gens.length === 4,
+    env && `dim=${env.dim} gens=${env.gens.length}`);
+  const dirs = [];
+  for (let i = 0; i < 12; i++) {
+    const a = i * 0.518, b = i * 0.913;
+    dirs.push([Math.cos(a) * Math.cos(b), Math.sin(b), Math.sin(a) * Math.cos(b)]);
+  }
+  let outside = 0, samples = 0;
+  for (const mode of Geom.RGBW_MODES) {
+    const sp = rgbw(mode, 0.5, 'clo');
+    for (let i = 0; i < 24; i++) {
+      const rgb = [(i * 31 % 101) / 100, (i * 47 % 97) / 96, (i * 59 % 89) / 88];
+      const p = sp.toXYZ(rgb);
+      samples++;
+      for (const u of dirs) {
+        let support = 0;
+        for (const g of env.gens) support += Math.max(0, u[0] * g[0] + u[1] * g[1] + u[2] * g[2]);
+        if (u[0] * p[0] + u[1] * p[1] + u[2] * p[2] > support + 1e-9) { outside++; break; }
+      }
+    }
+  }
+  ok('包络：所有驱动输出都在 zonotope 内', outside === 0 && samples === 96, `outside=${outside}/${samples}`);
+
+  /* 包络权重 = RGB 各通道满值亮度 + β */
+  const envSum = env.gens.reduce((a, g) => a + g[1], 0);
+  ok('包络：全开 Y = 1 + β（= WLO）', near(envSum, 1.5, 1e-9), String(envSum));
+
+  /* ---------- 12. 三维光谱轨迹物理有效性判定（locusAvailability） ---------- */
+  const la = Geom.locusAvailability;
+  ok('sRGB（D65, Y=1）在 Lab / XYZ / xyY 均允许叠加光谱轨迹',
+    la(baseSpace, 'lab').valid && la(baseSpace, 'xyz').valid && la(baseSpace, 'xyy').valid);
+
+  const prophoto = Geom.makeSpace({
+    slug: 'primaries-prophoto', title: 'ProPhoto RGB',
+    primaries: [[0.7347, 0.2653], [0.1596, 0.8404], [0.0366, 0.0001]],
+    white: [0.3457, 0.3585],
+    matrix: [0.7976749, 0.1351917, 0.0313534, 0.2880402, 0.7118741, 0.0000857, 0.0, 0.0, 0.8252100]
+  }, SRGB_M);
+  ok('ProPhoto（D50）在 Lab / Luv / CAM16 / JMh 禁用光谱轨迹（non-d65）',
+    ['lab', 'luv', 'cam02', 'cam16', 'zcam', 'jmh'].every((c) => {
+      const r = la(prophoto, c);
+      return !r.valid && r.reason === 'non-d65';
+    }));
+  ok('ProPhoto（D50）在 XYZ / xyY / u′v′Y 允许光谱轨迹（不依赖参考白）',
+    ['xyz', 'xyy', 'uvy'].every((c) => la(prophoto, c).valid));
+
+  const FOUR_PRI = [[0.708, 0.292], [0.170, 0.797], [0.131, 0.046], [0.068, 0.351]];
+  const autoD65 = Geom.makeMultiSpace({ primaries: FOUR_PRI, white: D65 }, SRGB_M);
+  ok('自定义多基色 auto/D65：Lab / XYZ 均允许', la(autoD65, 'lab').valid && la(autoD65, 'xyz').valid);
+
+  const autoD50 = Geom.makeMultiSpace({ primaries: FOUR_PRI, white: [0.3457, 0.3585] }, SRGB_M);
+  ok('自定义多基色 auto/D50：Lab 禁用、XYZ 允许', !la(autoD50, 'lab').valid && la(autoD50, 'xyz').valid);
+
+  const manualY = Geom.makeMultiSpace({
+    primaries: FOUR_PRI, white: D65, weights: [0.2, 0.6, 0.1, 50], refWhiteMode: 'custom', whiteY: 1
+  }, SRGB_M);
+  ok('自定义多基色 manual-Y：全坐标系禁用（manual-y）',
+    ['lab', 'xyz', 'xyy'].every((c) => !la(manualY, c).valid && la(manualY, c).reason === 'manual-y'));
+
+  const sumW = Geom.makeMultiSpace({
+    primaries: FOUR_PRI, white: D65, weights: [0.2, 0.6, 0.1, 0.5], refWhiteMode: 'sum'
+  }, SRGB_M);
+  ok('自定义多基色 W=Σ：全坐标系禁用（sum-white）',
+    ['lab', 'xyz', 'xyy'].every((c) => !la(sumW, c).valid && la(sumW, c).reason === 'sum-white'));
+
+  const oneD = Geom.makeMultiSpace({
+    primaries: [[0.1702, 0.7965]], white: D65, weights: [1], refWhiteMode: 'custom', whiteY: 1
+  }, SRGB_M);
+  ok('自定义多基色 1D：全坐标系禁用（low-dim）',
+    ['lab', 'xyz', 'xyy'].every((c) => !la(oneD, c).valid && la(oneD, c).reason === 'low-dim'));
+
+  ok('RGBW CLO (Y=1)：允许光谱轨迹', la(rgbw('poynton', 0.5, 'clo'), 'lab').valid);
+  ok('RGBW WLO (Y=1+β>1)：禁用光谱轨迹（white-scale）',
+    !la(rgbw('poynton', 0.5, 'wlo'), 'lab').valid &&
+    la(rgbw('poynton', 0.5, 'wlo'), 'lab').reason === 'white-scale' &&
+    !la(rgbw('poynton', 0.5, 'wlo'), 'xyz').valid);
+  ok('RGBW 加色替代 WLO (Y=1)：允许光谱轨迹', la(rgbw('additive', 0.5, 'wlo'), 'lab').valid);
+}
+
 /* ---------- 汇总 ---------- */
 console.log(`${pass} passed, ${fails.length} failed`);
 if (fails.length) { fails.forEach((f) => console.log('  ✗ ' + f)); process.exit(1); }
