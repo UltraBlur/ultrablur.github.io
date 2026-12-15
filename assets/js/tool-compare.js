@@ -1,4 +1,4 @@
-/* 色域比对：两个空间的 xy / CIE 1976 u′v′ 色域多边形、白点与面积；可叠 Pointer's Gamut。
+/* 色域比对：两个空间的 xy / CIE 1976 u′v′ 色域多边形与白点；可叠 Pointer's Gamut。
    A / B 都可以选「自定义色域」：原色 + 白点由用户输入，色域取原色凸包。 */
 (function () {
   'use strict';
@@ -238,7 +238,7 @@
     return [sx / primaries.length, sy / primaries.length];
   }
 
-  /* 读面板并校验；返回 { primaries, white, hull, area, inside } 或 { error } */
+  /* 读面板并校验；返回 { primaries, white, hull, inside } 或 { error } */
   function readCustom() {
     if (!CG || !customRows) return { error: isEn ? 'Custom gamut unavailable' : '自定义色域不可用' };
     var rows = customRows.querySelectorAll('.c-cmp-custom-pri');
@@ -273,27 +273,17 @@
       primaries: primaries,
       white: [wx, wy],
       hull: hull,
-      area: area,
       inside: CG.polygonContains(hull, [wx, wy])
     };
   }
 
   function statusFor(r) {
     if (!customStatus) return;
-    var uv = curDiag === DIAG_UV;
-    var area = r.area;
-    if (uv) {
-      var hullUv = projectList(r.hull, DIAG_UV);
-      var whiteUv = projectPoint(r.white, DIAG_UV);
-      if (!hullUv || !whiteUv) { setCustomError(uvSingularMsg()); return; }
-      area = polyArea(hullUv);
-    }
     var parts = [];
     parts.push(isEn ? r.primaries.length + ' primaries' : r.primaries.length + ' 原色');
     if (r.hull.length !== r.primaries.length) {
       parts.push(isEn ? r.hull.length + ' on hull' : '边界 ' + r.hull.length + ' 顶点');
     }
-    parts.push((uv ? (isEn ? 'u′v′ area ' : 'u′v′ 面积 ') : (isEn ? 'xy area ' : 'xy 面积 ')) + pct(area));
     parts.push(r.inside ? (isEn ? 'white inside' : '白点在色域内')
       : (isEn ? '⚠ white outside gamut' : '⚠ 白点不在色域内'));
     customStatus.textContent = parts.join(' · ');
@@ -358,7 +348,6 @@
       primaries: def.primaries,
       white: def.white,
       hull: CG.convexHull(def.primaries),
-      area: polyArea(CG.convexHull(def.primaries)),
       inside: false
     };
     r.inside = CG.polygonContains(r.hull, def.white);
@@ -428,10 +417,7 @@
 
   function header(showPtr, hasB) {
     thead.innerHTML = '';
-    var uv = curDiag === DIAG_UV;
-    var ths = [isEn ? 'Space' : '空间',
-      uv ? (isEn ? 'Area in u′v′' : 'u′v′ 面积') : (isEn ? 'Area in xy' : 'xy 面积'),
-      isEn ? 'White' : '白点'];
+    var ths = [isEn ? 'Space' : '空间', isEn ? 'White' : '白点'];
     if (showPtr) ths.push(isEn ? 'Pointer coverage' : 'Pointer 覆盖率');
     if (hasB) ths.push(isEn ? 'Overlap' : '交集');
     ths.forEach(function (text) {
@@ -637,7 +623,6 @@
           : pair[0].points.length + ' 原色，自定义输入');
         nameTd.appendChild(sub);
       }
-      cell(tr, pct(polyArea(pair[0].primaries)));
       cell(tr, pair[0].white[0].toFixed(4) + ', ' + pair[0].white[1].toFixed(4));
       if (showPtr) {
         var cov = pointerCoverage(pair[0], ptrHull);
@@ -657,7 +642,6 @@
     if (showPtr) {
       var trP = row();
       swatchCell(trP, COL_P, PTR.title);
-      cell(trP, pct(polyArea(ptrHull)));
       cell(trP, isEn ? 'C illuminant' : 'C 光源');
       cell(trP, '100.0%');
       if (b) cell(trP, '—', 'c-cmp-na');
@@ -667,19 +651,15 @@
       var trI = row();
       cell(trI, isEn ? 'Overlap' : '交集');
       cell(trI, '—', 'c-cmp-na');
-      cell(trI, '—', 'c-cmp-na');
       if (showPtr) cell(trI, '—', 'c-cmp-na');
-      var tdI = cell(trI, pct(interArea));
-      var subI = document.createElement('span');
-      subI.className = 'c-cmp-sub';
-      subI.textContent = isEn
+      /* 交集只给相对各色域的占比：交集面积本身没有可解释的基准，不再显示 */
+      cell(trI, isEn
         ? share(interArea, areaA) + ' of A · ' + share(interArea, areaB) + ' of B'
-        : '占 A ' + share(interArea, areaA) + ' · 占 B ' + share(interArea, areaB);
-      tdI.appendChild(subI);
+        : '占 A ' + share(interArea, areaA) + ' · 占 B ' + share(interArea, areaB));
     }
     labelCells();
 
-    /* 自定义面板面积随当前平面重算（含 uv 奇异线拦截） */
+    /* 自定义面板状态行按当前输入重算（原色数、白点是否在色域内） */
     if (customActive() && customStatus) {
       var cur = readCustom();
       if (!cur.error) statusFor(cur);

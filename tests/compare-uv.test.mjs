@@ -161,6 +161,16 @@ ok('跨奇异线的三角形强行投影会翻转绕序（所以必须拒绝）'
   cross(badTri[0], badTri[1], badTri[2]) * cross(...uvPoly(badTri)) < 0,
   cross(badTri[0], badTri[1], badTri[2]) + ' → ' + cross(...uvPoly(badTri)));
 
+/* ---------- 7. 面积不上表：表格只给白点、Pointer 覆盖率与交集占比 ---------- */
+
+const cmpLayout = readFileSync(path.join(root, 'layouts/colour/compare.html'), 'utf8');
+const cmpJs = readFileSync(path.join(root, 'assets/js/tool-compare.js'), 'utf8');
+for (const token of ['Area in xy', 'Area in u′v′', 'xy 面积', 'u′v′ 面积', 'pct(interArea)']) {
+  ok('比对表不再显示面积读数：' + token,
+    !cmpLayout.includes(token) && !cmpJs.includes(token));
+}
+ok('交集仍给相对 A / B 的占比', cmpJs.includes('share(interArea, areaA)'));
+
 console.log(pass + ' passed, ' + fails.length + ' failed');
 if (fails.length) {
   fails.forEach((f) => console.log('  ✗ ' + f));

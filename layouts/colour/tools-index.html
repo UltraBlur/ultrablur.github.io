@@ -26,8 +26,8 @@
     "zhtags" (slice "3D WebGL" "CAM16 / JMh / ZCAM" "自定义多基色")
     "entags" (slice "3D WebGL" "CAM16 / JMh / ZCAM" "Custom primaries"))
   (dict "slug" "compare"
-    "zhd" (printf "从全部 %d 个色域中任选两个（或自定义原色与白点），在 CIE 1931 xy 与 CIE 1976 u′v′ 色度图上叠画多边形，实时计算面积、交集占比与 Pointer's Gamut 覆盖率。" $gamutCount)
-    "end" (printf "Compare any two of the %d gamuts (or custom primaries and white point) on the CIE 1931 xy and CIE 1976 u′v′ diagrams, with live area, overlap share, and Pointer's Gamut coverage." $gamutCount)
+    "zhd" (printf "从全部 %d 个色域中任选两个（或自定义原色与白点），在 CIE 1931 xy 与 CIE 1976 u′v′ 色度图上叠画多边形，实时计算交集占比与 Pointer's Gamut 覆盖率。" $gamutCount)
+    "end" (printf "Compare any two of the %d gamuts (or custom primaries and white point) on the CIE 1931 xy and CIE 1976 u′v′ diagrams, with live overlap share and Pointer's Gamut coverage." $gamutCount)
     "zhtags" (slice "CIE 1931 / 1976" "交集与覆盖率" "导出 SVG / PNG")
     "entags" (slice "CIE 1931 / 1976" "Overlap & coverage" "SVG / PNG"))
   (dict "slug" "transfer"
