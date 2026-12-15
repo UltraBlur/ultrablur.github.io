@@ -447,6 +447,54 @@ expect('SMPTE 文案不再使用「全文检索」', !/全文检索/.test(smpte)
 expect('SMPTE 搜索占位不再说「正文」', !/正文或关键词/.test(smpte));
 
 // ---------------------------------------------------------------------------
+// 4b. Fusion 实测表分片：清单、分片与源表必须同步（公开分支无源表/DRT 源码时跳过）
+// ---------------------------------------------------------------------------
+if (fs.existsSync(path.join(root, 'data/davinci-fusion-single-node.json')) && fs.existsSync(path.join(root, 'assets/js/tool-drt.js'))) {
+  const crypto = require('node:crypto');
+  const srcPath = path.join(root, 'data/davinci-fusion-single-node.json');
+  const shardDir = path.join(root, 'static/data/fusion');
+  const manifestPath = path.join(shardDir, 'manifest.json');
+  if (!fs.existsSync(manifestPath)) {
+    bad('Fusion 分片清单存在', '缺少 static/data/fusion/manifest.json；先跑 node scripts/data/gen-fusion-shards.mjs');
+  } else {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const srcSha = crypto.createHash('sha256').update(fs.readFileSync(srcPath)).digest('hex');
+    expect('Fusion 分片清单与源表同版本', manifest.source_sha256 === srcSha,
+      `${String(manifest.source_sha256).slice(0, 12)}… vs ${srcSha.slice(0, 12)}…`);
+
+    const ids = Object.keys(manifest.shards || {});
+    expect('Fusion 分片数量与原表表族规模一致', ids.length === 140, String(ids.length));
+    const shardPath = (id) => path.join(root, 'static', manifest.shards[id].replace(/^\//, ''));
+    const missing = ids.filter((id) => !fs.existsSync(shardPath(id)));
+    expect('Fusion 清单里的分片全部产出', missing.length === 0, missing.slice(0, 3).join(', '));
+
+    const stale = fs.existsSync(shardDir)
+      ? fs.readdirSync(shardDir, { recursive: true }).map(String)
+        .map((n) => n.split(path.sep).join('/'))
+        .filter((n) => n.endsWith('.json') && n !== 'manifest.json' &&
+          !ids.some((id) => manifest.shards[id] === `/data/fusion/${n}`))
+      : [];
+    expect('Fusion 目录没有残留分片', stale.length === 0, stale.slice(0, 3).join(', '));
+
+    const drtJs = read('assets/js/tool-drt.js');
+    expect('DRT 页面不再请求旧整包', !/data\/davinci-fusion-single-node\.json/.test(drtJs));
+    expect('DRT 页面从清单取分片', /id=\s*['"]fusion-manifest['"]/.test(drtJs) ||
+      /getElementById\('fusion-manifest'\)/.test(drtJs));
+    expect('DRT 模板内联清单', /id=fusion-manifest|id="fusion-manifest"/.test(read('layouts/colour/drt.html')));
+    expect('分片映射是独立模块', fs.existsSync(path.join(root, 'assets/js/lib/fusion-shards.js')));
+    expect('分片状态机是独立模块', fs.existsSync(path.join(root, 'assets/js/lib/fusion-loader.js')));
+    const drtHtml = read('layouts/colour/drt.html');
+    expect('DRT 模板加载分片状态机', /js\/lib\/fusion-loader\.js/.test(drtHtml));
+    /* 就绪状态必须写在 DOM 上：验收脚本据此判断「图形可用」，不能靠猜表格里有没有数字 */
+    expect('DRT 把 Fusion 就绪状态写到 DOM', /data-fusion-state/.test(drtJs));
+    /* 未就绪时不许用部分数据算值 */
+    expect('DRT 未就绪时不走近似路径', /if \(!D\.fusion \|\| !fusionReady\(c\)\) return NaN;/.test(drtJs));
+  }
+} else {
+  console.log('  – 跳过 Fusion 分片源码检查：公开分支无源表/DRT 源码');
+}
+
+// ---------------------------------------------------------------------------
 // 5. 构建产物检查
 // ---------------------------------------------------------------------------
 function walkHtml(dir, out) {
@@ -553,8 +601,40 @@ if (builtDir) {
     const mounted = new Set([...modelsIndexHtml.matchAll(/data-models-viz=(?:"?)([a-z]+)/g)].map((m) => m[1]));
     expect('总览页挂载四个交互组件',
       ['gradient', 'munsell', 'hdr', 'cam'].every((k) => mounted.has(k)), [...mounted].join(','));
-    expect('总览页注入 Munsell 与 sRGB 数据',
-      modelsIndexHtml.includes('"munsell"') && modelsIndexHtml.includes('"srgb"'));
+    expect('总览页注入 sRGB 数据与 Munsell 资源地址',
+      modelsIndexHtml.includes('"srgb"') && modelsIndexHtml.includes('"munsellUrl"'));
+    expect('总览页不再内联 Munsell 点集', !/"munsell"\s*:\s*\{\s*"points"/.test(modelsIndexHtml));
+
+    /* P1-A：Munsell 点集是唯一的指纹资源，中英与索引/详情共用同一个 URL */
+    const munsellPoints = JSON.parse(fs.readFileSync(path.join(root, 'data/munsellRenotation.json'), 'utf8')).points;
+    const modelPages = [modelsIndexPath, ...(modelDirs || []).map((s) => path.join(builtRoot, 'models', s, 'index.html')),
+      ...(modelEnDirs || []).map((s) => path.join(builtRoot, 'en/models', s, 'index.html'))]
+      .filter((f) => fs.existsSync(f));
+    const urls = new Set();
+    const inlinePoints = [];
+    for (const f of modelPages) {
+      const html = fs.readFileSync(f, 'utf8');
+      const json = (html.match(/id=models-viz-data>([\s\S]*?)<\/script>/) || [])[1] || '{}';
+      let data;
+      try { data = JSON.parse(json); } catch { data = {}; }
+      if (data.munsellUrl) urls.add(data.munsellUrl);
+      if (data.munsell) inlinePoints.push(path.relative(builtRoot, f));
+    }
+    expect('模型页内联 Munsell 点集为零', inlinePoints.length === 0, inlinePoints.slice(0, 3).join(', '));
+    expect('中英全部模型页共用唯一的 Munsell URL', urls.size === 1 && modelPages.length > 0,
+      `${urls.size} 个 URL / ${modelPages.length} 个页面`);
+    if (urls.size === 1) {
+      const url = [...urls][0];
+      const assetPath = path.join(builtRoot, url.replace(/^\//, ''));
+      expect('Munsell 资源已产出（静态站 200）', fs.existsSync(assetPath), url);
+      if (fs.existsSync(assetPath)) {
+        const payload = JSON.parse(fs.readFileSync(assetPath, 'utf8'));
+        expect('Munsell 资源逐点等于源表',
+          JSON.stringify(payload.points) === JSON.stringify(munsellPoints),
+          `${payload.points ? payload.points.length : 'missing'} vs ${munsellPoints.length}`);
+        expect('Munsell 资源文件名带指纹', /\.[0-9a-f]{16,}\.json$/.test(url), url);
+      }
+    }
     for (const s of (modelDirs || [])) {
       expect(`模型页已生成：${s}`, fs.existsSync(path.join(builtRoot, 'models', s, 'index.html')));
     }
@@ -590,6 +670,24 @@ if (builtDir) {
       expect(`CMF 页面含标准/数据集切换：${rel}`, /data-cmf-src/.test(t));
       expect(`CMF 页面不泄漏受限数据集：${rel}`, !/stiles-burch|asano-151/.test(t));
     }
+  }
+
+  /* Fusion 分片：DRT 页内联清单，清单里的每个分片都要能从站点根取到 */
+  for (const rel of ['tools/drt/index.html', 'en/tools/drt/index.html']) {
+    const f = path.join(builtRoot, rel);
+    if (!fs.existsSync(f)) continue;
+    const html = fs.readFileSync(f, 'utf8');
+    const m = html.match(/id=fusion-manifest>([\s\S]*?)<\/script>/);
+    expect(`DRT 页内联 Fusion 清单：${rel}`, Boolean(m));
+    if (!m) continue;
+    let fm;
+    try { fm = JSON.parse(m[1]); } catch { fm = null; }
+    expect(`DRT 页的 Fusion 清单可解析：${rel}`, Boolean(fm && fm.shards));
+    if (!fm || !fm.shards) continue;
+    const urls = Object.values(fm.shards);
+    const gone = urls.filter((u) => !fs.existsSync(path.join(builtRoot, u.replace(/^\//, ''))));
+    expect(`DRT 页引用的 Fusion 分片全部可取：${rel}`, gone.length === 0, gone.slice(0, 3).join(', '));
+    expect(`DRT 页不再加载旧整包：${rel}`, !/davinci-fusion-single-node\.json/.test(html));
   }
 
   const htmlFiles = walkHtml(builtRoot, []);

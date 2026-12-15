@@ -150,6 +150,7 @@ bash scripts/verify/preflight.sh         # push 前完整预检（在 release wo
 
 | 概念 | 标准写法（中 / 英） | 禁用旧写法 |
 |---|---|---|
+| Tone Mapping | `Tone Mapping` / `Tone Mapping`（一律保留英文原文） | `色调映射`、`影调映射` |
 | 纯幂传递函数 | `纯幂函数 γ` / `Pure power γ` | `纯伽马`、`纯幂函数 Gamma`、缺 Pure 的 `Gamma 2.2` |
 | 码值 | `码值` / `Code value`（`Code`） | `编码值`，不与「编码」混用 |
 | 环绕条件（Surround） | `环绕` / `Surround`；三档保留英文原文 **`Average` / `Dim` / `Dark`** | 翻译为「平均 / 昏暗 / 暗室 / 黑暗」 |

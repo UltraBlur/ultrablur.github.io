@@ -20,7 +20,7 @@
 {{ if site.GetPage (printf "%sresearch/aces-drt" $prefix) }}{{ $toolsCount = add $toolsCount 1 }}{{ end }}
 {{ $researchCount := 0 }}
 {{ with site.GetPage (printf "%sresearch" $prefix) }}{{ $researchCount = add $researchCount 1 }}{{ end }}
-{{ range slice "davinci-drt" "baselight-drt" "aces13-drt" "aces-drt" }}{{ if site.GetPage (printf "%sresearch/%s" $prefix .) }}{{ $researchCount = add $researchCount 1 }}{{ end }}{{ end }}
+{{ range slice "davinci-drt" "baselight-drt" "aces13-drt" "aces-drt" "arri-k1s1-drt" "arri-alf2-drt" "arri-drt" }}{{ if site.GetPage (printf "%sresearch/%s" $prefix .) }}{{ $researchCount = add $researchCount 1 }}{{ end }}{{ end }}
 {{ $catCount := 0 }}
 {{ with $catIndex }}
   {{ $catCount = add $catCount 1 }}
@@ -108,7 +108,7 @@
           {{ with site.GetPage (printf "%sresearch" $prefix) }}
           <li><a href="{{ .RelPermalink }}"{{ if eq .RelPermalink $current }} class="is-current" aria-current="page"{{ end }}>{{ cond $en "All research" "全部研究" }}</a></li>
           {{ end }}
-          {{ range slice "davinci-drt" "baselight-drt" "aces13-drt" "aces-drt" }}
+          {{ range slice "davinci-drt" "baselight-drt" "aces13-drt" "aces-drt" "arri-k1s1-drt" "arri-alf2-drt" "arri-drt" }}
           {{ with site.GetPage (printf "%sresearch/%s" $prefix .) }}
           <li><a href="{{ .RelPermalink }}"{{ if eq .RelPermalink $current }} class="is-current" aria-current="page"{{ end }}>{{ .Title }}</a></li>
           {{ end }}

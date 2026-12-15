@@ -28,7 +28,7 @@ Film Light，做你口袋里的专业数字测光表！适用于胶片摄影、�
 不止是测光表，更是你的摄影日志。内置相册功能，支持项目与胶卷管理；相册可查看 EV 点表、随时切换 LUT 预览，让每一次曝光决策都留有记录。
 
 **机型要求：**
-iPhone 15 Pro 及后续支持 Apple Log 的机型可获得完整体验。在不支持 Apple Log 的机型上，Film Light 将以 HLG 模式运行；由于该模式下的画面经过局部影调映射（LTM），任意移动取样点后的读数无法保证准确，因此自定义 EV 点表结果并不准确。
+iPhone 15 Pro 及后续支持 Apple Log 的机型可获得完整体验。在不支持 Apple Log 的机型上，Film Light 将以 HLG 模式运行；由于该模式下的画面经过 Local Tone Mapping（LTM），任意移动取样点后的读数无法保证准确，因此自定义 EV 点表结果并不准确。
 
 *Film Light — a professional digital light meter in your pocket. Built for film photography and cinematography.*
 

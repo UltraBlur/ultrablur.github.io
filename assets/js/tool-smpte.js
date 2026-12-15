@@ -90,7 +90,7 @@
     accessibility: 'Subtitles, closed captions and audio description',
     other: 'Documents outside the topics above',
   } : {
-    hdr: 'HDR、广色域、色调映射与显示转换',
+    hdr: 'HDR、广色域、Tone Mapping 与显示转换',
     cinema: 'D-Cinema、DCP、KDM、JPEG 2000 等影院链路',
     ip: 'ST 2110/2022、PTP、RTP、NMOS 等 IP 制作',
     mastering: 'IMF、母版制作与版本分发',
