@@ -87,7 +87,8 @@ ok('tool-transfer.js 使用「码值（0–1）」', /码值（0–1）/.test(js
 ok('tool-transfer.js 英文使用 Code value', /Code value \(0–1\)/.test(js));
 const singleTpl = read('layouts/colour/single.html');
 ok('资料页不再出现「编码值」', !/编码值/.test(singleTpl));
-ok('资料页英文使用 Code value', /Code value \(0–1\)/.test(singleTpl));
+ok('资料页码值轴不将显示窗口写成函数定义域', singleTpl.includes('"xEncoded" (cond $en "Code value" "码值")'));
+ok('ROMM RGB 归入 Display 分组', groupOf['primaries-prophoto'] === 'display' && !sceneSlugs.has('primaries-prophoto') && displaySlugs.has('primaries-prophoto'));
 
 /* ---------- 6. inspector：显式注入 cinity-log 曲线 ---------- */
 const insp = read('layouts/colour/inspector.html');

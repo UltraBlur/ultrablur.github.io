@@ -5,10 +5,10 @@
   var isNode = typeof module === 'object' && module.exports;
   var hlg = isNode ? require('./hlg-ootf.js') : root.HlgOotf;
   if (!hlg) throw new Error('colour-codec.js 需要 hlg-ootf.js（先加载它）');
-  var api = factory(hlg);
+  var api = factory(hlg, isNode ? require('./display-levels.js') : root.DisplayLevels);
   if (isNode) module.exports = api;
   else root.ColourCodec = api;
-})(typeof self !== 'undefined' ? self : this, function (HLG) {
+})(typeof self !== 'undefined' ? self : this, function (HLG, Levels) {
   'use strict';
 
   var EPS = 1e-9;
@@ -104,19 +104,10 @@
     if (L <= 0.0031308) return 12.92 * L;
     return 1.055 * Math.pow(L, 1 / 2.4) - 0.055;
   }
-  function bt1886Decode(v, lw, lb) {
-    var g = 2.4;
-    if (!(lw > lb)) return 0;
-    var a = Math.pow(Math.pow(lw, 1 / g) - Math.pow(lb, 1 / g), g);
-    var b = Math.pow(lb, 1 / g) / (Math.pow(lw, 1 / g) - Math.pow(lb, 1 / g));
-    return a * Math.pow(Math.max(v + b, 0), g);
-  }
   function bt1886Encode(L, lw, lb) {
-    var g = 2.4;
-    if (!(lw > lb)) return 0;
-    var a = Math.pow(Math.pow(lw, 1 / g) - Math.pow(lb, 1 / g), g);
-    var b = Math.pow(lb, 1 / g) / (Math.pow(lw, 1 / g) - Math.pow(lb, 1 / g));
-    return Math.pow(Math.max(L, 0) / a, 1 / g) - b;
+    if (!Levels.validLevels('bt1886', lw, lb)) return NaN;
+    var black = Math.pow(lb, 1 / 2.4);
+    return (Math.pow(Math.max(L, 0), 1 / 2.4) - black) / (Math.pow(lw, 1 / 2.4) - black);
   }
 
   /* 采样曲线：[[code, stops], ...]，按 code 升序；两端各外推一段 */
@@ -195,8 +186,8 @@
     list.push({
       id: 'bt1886', label: { zh: 'BT.1886 EOTF', en: 'BT.1886 EOTF' }, kind: 'display', abs: false,
       need: { lb: true },
-      decode: function (v, p) { return bt1886Decode(v, p.lw, p.lb); },
-      encode: function (L, p) { return bt1886Encode(L, p.lw, p.lb); }
+      decode: function (v, p) { return Levels.bt1886(v, p.lw, p.lb ?? 0); },
+      encode: function (L, p) { return bt1886Encode(L, p.lw, p.lb ?? 0); }
     });
     list.push({
       id: 'pq', label: { zh: 'ST 2084（PQ）', en: 'ST 2084 (PQ)' }, kind: 'display', abs: true,
@@ -317,6 +308,14 @@
       return { ok: false, problems: problems, trace: trace };
     }
 
+    for (var side of [src, dst]) {
+      var t = side.transfer, levels = side.params || {};
+      if (t.need && t.need.lb && !Levels.validLevels(t.id, levels.lw, levels.lb ?? 0, levels.lamb)) {
+        problems.push({ key: 'levels', text: '黑位超出当前传递函数与峰值白允许的范围。' });
+        return { ok: false, problems: problems, trace: trace };
+      }
+    }
+
     /* 1. 范围展开 */
     var norm = rgb.map(function (v) { return expand(v, src.enc); });
     trace.push({ step: 'expand', label: '范围展开', value: norm.map(fmt) });
@@ -431,6 +430,7 @@
   }
 
   return {
+    validLevels: Levels.validLevels,
     convert: convert,
     buildTransfers: buildTransfers,
     curveFromPairs: curveFromPairs,

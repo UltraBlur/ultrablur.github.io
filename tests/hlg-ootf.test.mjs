@@ -1,6 +1,6 @@
 /* BT.2100 HLG 的系统伽马、黑位抬升与内核对齐：
    1. γ(L_w) 与中性轴 EOTF 对照 BT.2100-3 表 5 的参考值（含 BT.2408 的 203 nit 锚点）；
-   2. 表 5 注 5g 的 β 偏移：端点恒等（码值 0 → L_B、码值 1 → L_W）与 β ≤ 0.5 的限幅；
+   2. 表 5 HLG 参考 EOTF 的 β 偏移：端点恒等（码值 0 → L_B、码值 1 → L_W）与 β ≤ 0.5 的工具限幅；
    3. L_B = 0 时与改动前的公式逐位相同，保证既有曲线不被移动；
    4. 三通道向量版的往返闭合（L_B = 0 与 L_B > 0 两档）；
    5. 资料页 / 传递函数工具 / 码值换算内核共用同一份实现，不许再写第二份。
@@ -58,18 +58,28 @@ for (const lw of LW_FAMILY) {
   close(`EOTF ${lw} cd/m² @1.0`, H.eotf(1, lw, 0), row.full, 1e-4, true);
   close(`EOTF ${lw} cd/m² @0`, H.eotf(0, lw, 0), 0, 1e-12);
 }
-/* BT.2408：75% HLG 信号 = 203 cd/m² 漫反射参考白 */
-close('75% 码值 = 203.15 cd/m²（BT.2408 参考白）', H.eotf(0.75, 1000, 0), 203.1521, 1e-4, true);
+/* BT.2408：75% HLG 信号约为 203 cd/m² HDR 参考白 */
+close('75% 信号 ≈ 203.15 cd/m²（BT.2408 参考白）', H.eotf(0.75, 1000, 0), 203.1521, 1e-4, true);
+for (const [signal, scene] of [[0, 0], [0.5, 1 / 12], [0.75, 0.26496256], [1, 1]]) {
+  close(`中性信号 ${signal} 对应场景亮度 Y_S`, H.invOetf(signal), scene, 5e-8);
+  close(`中性信号 ${signal} 通过 OOTF 得到显示亮度`, H.eotf(signal, 1000, 0),
+    1000 * Math.pow(scene, 1.2), 5e-5);
+}
 /* 相对位置：0.5 码值在 1000 cd/m² 上占 5.07%，换成 100 cd/m² 占 12.22% */
 close('相对位置 @0.5（L_w = 1000）', H.eotf(0.5, 1000, 0) / 1000 * 100, 5.0697, 1e-3);
 close('相对位置 @0.5（L_w = 100）', H.eotf(0.5, 100, 0) / 100 * 100, 12.2212, 1e-3);
 ok('同一码值在低峰值白上占更高的相对位置',
   H.eotf(0.5, 100, 0) / 100 > H.eotf(0.5, 1000, 0) / 1000);
 
-/* ---------- 2. 表 5 注 5g：黑位抬升 ---------- */
+/* ---------- 2. 表 5 HLG 参考 EOTF：黑位抬升 ---------- */
 close('β(1000, 0.05)', H.beta(1000, 0.05), 0.027955, 1e-5);
 ok('L_B = 0 时 β = 0', H.beta(1000, 0) === 0 && H.beta(1000, -1) === 0 && H.beta(1000, NaN) === 0);
 close('EOTF @0.5（L_B = 0.05）', H.eotf(0.5, 1000, 0.05), 54.2552, 1e-4, true);
+const offset = H.beta(1000, 0.05);
+for (const signal of [0, 0.5, 0.75, 1]) {
+  close(`信号 ${signal} 的黑位偏移为 β(1 − E′)`,
+    H.lift(signal, offset) - signal, offset * (1 - signal), 1e-15);
+}
 
 /* 端点恒等：码值 0 → L_B，码值 1 → L_W，对每一档都成立。
    注意码值 1 只能闭合到 2.4e-8：表 5 的 a / b / c 只给到 8 位小数，
@@ -183,8 +193,8 @@ ok('convert.html 先加载 hlg-ootf.js 再加载 colour-codec.js',
 
 /* ---------- 7. 默认参考态与控件挂钩 ---------- */
 ok('hlg-ootf 的参考峰值白是 1000 cd/m²', H.REF_PEAK === 1000);
-ok('tool-transfer.js 的 HLG 默认峰值白与 REF_PEAK 同值',
-  /t\.id === 'hlg' \? 1000 : 100/.test(transferJs), '默认值改写后请同步 REF_PEAK');
+ok('tool-transfer.js 的 HLG 默认峰值白直接取 REF_PEAK',
+  /t\.id === 'hlg' \? OOTF\.REF_PEAK : 100/.test(transferJs));
 ok('tool-transfer.js 的 HLG 需要 lw 与 lb',
   /\{ id: 'hlg'[^\n]*need: \{ lw: true, lb: true \}/.test(transferJs));
 const figure = read('layouts/partials/colour-figure.html');
@@ -201,6 +211,12 @@ ok('/colour/hlg/ 仍默认 HLG', /^eotfDefault\s*=\s*"hlg"$/m.test(hlgFm));
 ok('英文 HLG 页用 ref 复用中文 front matter（不另存一份默认值）',
   /^ref\s*=\s*"hlg"$/m.test(read('content/en/colour/hlg/index.md')) &&
   !/eotfLwDefault/.test(read('content/en/colour/hlg/index.md')));
+for (const prefix of ['content', 'content/en']) {
+  const source = read(`${prefix}/colour/hlg/index.md`);
+  ok(`${prefix} HLG 页引用 BT.2408-8 的 HDR 参考白来源`, source.includes('R-REP-BT.2408-8-2024-PDF-E.pdf'));
+  ok(`${prefix} HLG 页按黑位为零说明多峰值对比`, /L_B = 0/.test(source));
+}
+ok('β 工具提示指向表 5 的 HLG 参考 EOTF 栏', /c-eotf-hlg-b" title="{{ \$t.hlgReferenceEotf }}"/.test(figure));
 
 if (fails.length) {
   console.error(`✗ hlg-ootf：${fails.length} 条失败`);

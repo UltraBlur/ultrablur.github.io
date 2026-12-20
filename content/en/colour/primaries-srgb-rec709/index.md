@@ -1,4 +1,7 @@
 +++
+sources = [
+  { title = "ICC: Three Component Color Encoding Registry", url = "https://registry.color.org/rgb-registry/srgb" },
+]
 title = "sRGB / Rec.709 primaries (D65)"
 type = "colour"
 variant = "en"

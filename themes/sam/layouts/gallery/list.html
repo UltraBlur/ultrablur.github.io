@@ -1,6 +1,7 @@
 {{ define "section_content" }}
 <article role="article" class="flex-container">
     {{ .Content }}
+    {{ if not (.Resources.ByType "image") }}<p>暂无摄影作品。</p>{{ end }}
 </article>
 
 {{ $keepAspectRatio := default false .Params.keepAspectRatio }}

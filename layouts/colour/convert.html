@@ -4,6 +4,8 @@
 {{/* colour-codec.js 的 HLG 公式取自 hlg-ootf.js，必须先加载 */}}
 {{ $hlg := resources.Get "js/lib/hlg-ootf.js" | minify | fingerprint }}
 <script defer src="{{ $hlg.RelPermalink }}" integrity="{{ $hlg.Data.Integrity }}"></script>
+{{ $levels := resources.Get "js/lib/display-levels.js" | minify | fingerprint }}
+<script defer src="{{ $levels.RelPermalink }}" integrity="{{ $levels.Data.Integrity }}"></script>
 {{ $codec := resources.Get "js/lib/colour-codec.js" | minify | fingerprint }}
 <script defer src="{{ $codec.RelPermalink }}" integrity="{{ $codec.Data.Integrity }}"></script>
 {{ $js := resources.Get "js/tool-convert.js" | minify | fingerprint }}
@@ -39,8 +41,8 @@
       ) }}
       <header class="c-hero"><h1>{{ .Title }}</h1></header>
       <p class="c-intro">{{ cond $en
-        "Convert code values between any two RGB spaces in the catalogue. The two ends are configured independently: primaries, transfer function and code value range. Intermediate values are kept as they are; nothing is clipped, gamut mapped or rendered."
-        "在目录里任意两个 RGB 空间之间换算码值。两端独立指定：原色、传递函数、码值范围。中间值原样保留，不裁剪，也不做色域压缩或任何渲染。" }}</p>
+        "Convert code values between RGB spaces in the same reference system. Choose primaries, transfer function and code value range for each end. Intermediate values are retained. The tool does not clip, gamut map or apply a rendering transform."
+        "在同一参考体系的 RGB 空间之间换算码值。分别选择两端的原色、传递函数和码值范围。中间值原样保留，不做限幅、色域压缩或渲染变换。" }}</p>
       <div class="c-cvt" data-convert>
         <div class="c-cvt-cols">
           <section class="c-cvt-panel">

@@ -64,13 +64,13 @@
       ) }}
       <header class="c-hero"><h1>{{ .Title }}</h1></header>
       <p class="c-intro">{{ cond $en
-        "Compare colour-matching functions (CMF) across observers, and simulate observer metamerism failure (OMF) across display spectra and uniform colour spaces."
-        "对比各观察者的光谱三刺激值（CMF），并在多种显示基材与均匀色空间中模拟观察者同色异谱失效（OMF）。" }}</p>
+        "Choose two display spectra and calibrate them to the same white with one observer dataset. Change the evaluating observer to recalculate the whites with display settings held fixed."
+        "选择两台显示器的光谱，用一组观察者数据将它们标定到同一白点。保持显示器设置不变，换一组观察者数据评估白点偏差。" }}</p>
       <script type="application/json" id="cmf-data">{{ dict "cmfs" hugo.Data.cmf "spds" hugo.Data.displaySpds "datasets" $datasets "lang" $lang | jsonify | safeJS }}</script>
       <div class="c-cmf" data-cmf>
 
         <nav class="c-cmf-tabs" data-tab-nav aria-label="{{ cond $en "Tool mode" "工具模块" }}">
-          <button type="button" class="is-on" data-tab="omf">{{ cond $en "Display SPD & OMF" "显示光谱与 OMF 模拟" }}</button>
+          <button type="button" class="is-on" data-tab="omf">{{ cond $en "Display spectra & OMF" "显示器光谱与 OMF 模拟" }}</button>
           <button type="button" data-tab="cmf">{{ cond $en "CMF preview" "CMF 预览" }}</button>
         </nav>
 
@@ -79,10 +79,10 @@
             <div class="c-cmf-head">
               <h2 class="c-cmf-title">{{ cond $en "1 · Dual-display SPD & OMF" "一 · 双屏光谱与 OMF 模拟" }}</h2>
               <div class="c-ctl">
-                <label>{{ cond $en "Calibration" "标定" }} <select data-cal></select></label>
-                <label>{{ cond $en "Evaluating" "评估" }} <select data-obs></select></label>
-                <label>{{ cond $en "Display A" "显示 A" }} <select data-a></select></label>
-                <label>{{ cond $en "Display B" "显示 B" }} <select data-b></select></label>
+                <label>{{ cond $en "Calibration observer" "标定观察者" }} <select data-cal></select></label>
+                <label>{{ cond $en "Evaluating observer" "评估观察者" }} <select data-obs></select></label>
+                <label>{{ cond $en "Display A" "显示器 A" }} <select data-a></select></label>
+                <label>{{ cond $en "Display B" "显示器 B" }} <select data-b></select></label>
                 <label>{{ cond $en "Target" "目标" }} <select data-target></select></label>
                 <label class="c-cmf-check"><input type="checkbox" data-cmfbg> {{ cond $en "Overlay CMF" "叠加 CMF" }}</label>
                 <label>{{ cond $en "Population cloud" "人群点云" }} <select data-cloud></select></label>
@@ -181,7 +181,7 @@
 
           <section class="c-cmf-sec">
             <div class="c-cmf-head">
-              <h2 class="c-cmf-title">{{ cond $en "3 · Display × Observer OMF matrix" "三 · 全基材 × 全观察者 OMF 矩阵" }}</h2>
+              <h2 class="c-cmf-title">{{ cond $en "3 · Display × Observer OMF matrix" "三 · 显示器 × 观察者 OMF 矩阵" }}</h2>
               <span class="c-cmf-cap" data-matrix-cap></span>
             </div>
             <div class="c-cmf-matrix-wrap" data-matrix></div>
@@ -208,7 +208,7 @@
 
             <div class="c-cmf-srcbar">
               <span class="c-seg" data-cmf-src>
-                <button type="button" data-src="standard">{{ cond $en "Standard observers" "标准观察者" }}</button>
+                <button type="button" data-src="standard">{{ cond $en "Observer datasets" "观察者数据集" }}</button>
                 <button type="button" data-src="dataset">{{ cond $en "Research datasets" "研究数据集" }}</button>
               </span>
               <span class="c-cmf-ds-note" data-ds-note hidden></span>

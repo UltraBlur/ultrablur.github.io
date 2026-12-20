@@ -26,9 +26,15 @@ function arg(name, fallback = null) {
 const baseUrl = arg('--url');
 const outDir = path.resolve(arg('--out', '.tmp/perf/baseline'));
 const runs = Number(arg('--runs', '5'));
+const readyTimeout = Number(arg('--ready-timeout-ms', '25000'));
 const only = (arg('--only', '') || '').split(',').filter(Boolean);
 const want = (id) => only.length === 0 || only.includes(id);
 if (!baseUrl) { console.error('需要 --url'); process.exit(2); }
+
+if (!Number.isInteger(runs) || runs < 1 || !Number.isFinite(readyTimeout) || readyTimeout <= 0) {
+  console.error('--runs 和 --ready-timeout-ms 必须为正数，--runs 必须为整数');
+  process.exit(2);
+}
 
 fs.mkdirSync(path.join(outDir, 'shots'), { recursive: true });
 
@@ -41,7 +47,12 @@ function stat(values) {
   const m = Math.floor(v.length / 2);
   return { n: v.length, median: v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2, min: v[0], max: v[v.length - 1] };
 }
-const sum = (arr, pick) => arr.reduce((s, x) => s + (pick(x) || 0), 0);
+const isValid = (page) => page && page.failureReasons.length === 0 && Number.isFinite(page.readyMs);
+function modelTotal(pages, pick) {
+  if (pages.length !== MODELS_PAGES.length || !pages.every(isValid)) return null;
+  const values = pages.map(pick);
+  return values.every(Number.isFinite) ? values.reduce((total, value) => total + value, 0) : null;
+}
 
 /* ---------------- 场景 ---------------- */
 
@@ -83,7 +94,7 @@ function modelsScenario(page) {
   };
 }
 
-const DRT_READY = "!!document.querySelector('.c-drt-svg path, .c-drt-svg polyline')";
+const DRT_READY = "!!document.querySelector('.c-drt-svg path[d], .c-drt-svg polyline[points]') && !!document.querySelector('.c-drt-table tbody td')";
 /* 就绪判定：新构建把状态写在 data-fusion-state 上，优先用它；
    旧构建没有这个标记时退回到「表格该行的投影值列出现数字」——这是上一轮的
    判定方式，只用于对照旧构建，新构建永远走状态标记。 */
@@ -142,7 +153,7 @@ const DRT_STEPS = [
     label: '切到 Adaptation 18',
     setup: `(function () {
       var aSel = fusionField(fusionItem(), /Adaptation/);
-      if (!aSel) return false;
+      if (!aSel || aSel.disabled) return false;
       aSel.value = '18'; aSel.dispatchEvent(new Event('change', { bubbles: true }));
       return true;
     })()`,
@@ -154,7 +165,7 @@ const DRT_STEPS = [
     label: '回切默认（dst 100 / A 9）',
     setup: `(function () {
       var aSel = fusionField(fusionItem(), /Adaptation/);
-      if (!aSel) return false;
+      if (!aSel || aSel.disabled) return false;
       aSel.value = '9'; aSel.dispatchEvent(new Event('change', { bubbles: true }));
       var dSel = fusionField(fusionItem(), /Display Peak|显示峰值/);
       if (!dSel) return false;
@@ -212,21 +223,74 @@ const DRT = {
   shotSelectors: { chart: '.c-drt-svg', legend: '.c-drt-legend', table: '.c-drt-table' },
 };
 
+const volumeProbe = `(() => {
+  const host = document.querySelector('[data-volume]');
+  const canvas = host?.querySelector('canvas');
+  return {
+    canvas: canvas?.width > 0 && canvas.height > 0,
+    stateVersion: host?.dataset.volStateVersion,
+    renderedVersion: host?.dataset.volRenderedVersion,
+    legend: host?.querySelector('.c-vol-legend li')?.textContent.trim(),
+    axis: host?.querySelector('.c-vol-label.is-axis-name')?.textContent.trim(),
+  };
+})()`;
+const inspectorProbe = `(() => {
+  const host = document.querySelector('[data-inspector]');
+  return {
+    previewVersion: host?.dataset.renderPreview,
+    completeVersion: host?.dataset.renderComplete,
+    hex: host?.querySelector('#ins-hex')?.value,
+    coords: Array.from(host?.querySelectorAll('#ins-coord .c-ins-v') || [], el => el.textContent.trim()),
+  };
+})()`;
+
+const inspectorPreview = `(() => {
+  const p = ${inspectorProbe};
+  return !!p.previewVersion && /^#[0-9a-f]{6}$/i.test(p.hex) &&
+    p.coords.some(value => value !== '' && Number.isFinite(Number(value)));
+})()`;
+const inspectorComplete = `(() => {
+  const p = ${inspectorProbe};
+  return (${inspectorPreview}) && p.completeVersion === p.previewVersion;
+})()`;
+/* 预览和精细绘制可能早于 load，用页面导航的时间轴保留两个时点。 */
+const INSPECTOR_TIMINGS = `
+if (location.pathname === '/tools/inspector/') {
+  window.__inspectorTiming = {};
+  const observer = new MutationObserver(() => {
+    const timing = window.__inspectorTiming;
+    if (timing.preview == null && (${inspectorPreview})) timing.preview = performance.now();
+    if (timing.complete == null && (${inspectorComplete})) {
+      timing.complete = performance.now();
+      observer.disconnect();
+    }
+  });
+  observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+}
+`;
+
 const SHARED = [
   {
     id: 'gamut-volume', url: '/tools/gamut-volume/',
-    readyExpr: "(function () { var c = document.querySelector('canvas'); return !!c && c.width > 0; })()",
-    probeExpr: `({ canvas: !!document.querySelector('canvas'), text: document.body.innerText.replace(/\\s+/g, ' ').slice(0, 160) })`,
+    readyExpr: `(() => {
+      const p = ${volumeProbe};
+      return p.canvas && !!p.stateVersion && p.renderedVersion === p.stateVersion && !!p.legend && !!p.axis;
+    })()`,
+    probeExpr: volumeProbe,
+    shotSelectors: { chart: '[data-volume] canvas' },
   },
   {
     id: 'compare', url: '/tools/compare/',
-    readyExpr: "!!document.querySelector('.c-cmp-svg path') && !!document.querySelector('.c-cmp-table tbody tr')",
+    readyExpr: "!!document.querySelector('.c-cmp-svg polygon[points]') && !!document.querySelector('.c-cmp-table tbody tr')",
     probeExpr: `({ rows: document.querySelectorAll('.c-cmp-table tbody tr').length, text: document.querySelector('.c-cmp-table') ? document.querySelector('.c-cmp-table').innerText.replace(/\\s+/g, ' ').slice(0, 200) : '' })`,
+    shotSelectors: { chart: '.c-cmp-svg' },
   },
   {
     id: 'inspector', url: '/tools/inspector/',
-    readyExpr: "(function () { var c = document.querySelector('canvas'); return !!c && c.width > 0; })()",
-    probeExpr: `({ canvas: !!document.querySelector('canvas'), text: document.body.innerText.replace(/\\s+/g, ' ').slice(0, 160) })`,
+    readyExpr: inspectorPreview,
+    completeExpr: inspectorComplete,
+    probeExpr: inspectorProbe,
+    shotSelectors: { wheel: '#ins-wheel', plane: '#ins-plane' },
   },
 ];
 
@@ -236,7 +300,7 @@ const COLLECTOR_SRC = IN_PAGE_COLLECTOR.replace(/\ntrue;\s*$/, '\n');
 
 async function prepare(session, viewport) {
   await session.setViewport(viewport.w, viewport.h, viewport.dpr, viewport.mobile);
-  await session.send('Page.addScriptToEvaluateOnNewDocument', { source: COLLECTOR_SRC + '\n' + DRT_HELPERS });
+  await session.send('Page.addScriptToEvaluateOnNewDocument', { source: [COLLECTOR_SRC, DRT_HELPERS, INSPECTOR_TIMINGS].join('\n') });
 }
 
 /* 缓存命中时 transferSize = 0 但 encodedBodySize 仍是资源大小：
@@ -266,17 +330,55 @@ function classify(resources) {
 async function visit(session, scenario, shotPath) {
   session.consoleErrors.length = 0;
   const t0 = Date.now();
-  await session.goto(baseUrl + scenario.url);
-  const navMs = Date.now() - t0;
-  const waited = await session.waitFor(scenario.readyExpr, { timeout: 25000 });
-  const readyMs = waited == null ? null : Date.now() - t0;
-  await session.eval('document.fonts && document.fonts.ready ? document.fonts.ready.then(function(){return true}) : true', { awaitPromise: true }).catch(() => {});
-  const snap = await session.eval(IN_PAGE_SNAPSHOT);
+  const failureReasons = [];
+  let navMs = null;
+  let readyMs = null;
+  let refinedMs = null;
+  let timedOut = false;
+  let snap = { resources: [] };
+  try {
+    const navigation = await session.goto(baseUrl + scenario.url);
+    if (navigation === 'timeout') {
+      timedOut = true;
+      failureReasons.push('页面 load 超时（45000 ms）');
+    } else {
+      navMs = Date.now() - t0;
+      const ready = await session.waitFor(scenario.readyExpr, { timeout: readyTimeout });
+      if (ready == null) {
+        timedOut = true;
+        failureReasons.push(`首个有效绘制超时（${readyTimeout} ms）`);
+      } else {
+        readyMs = Date.now() - t0;
+        if (scenario.completeExpr) {
+          const complete = await session.waitFor(scenario.completeExpr, { timeout: readyTimeout });
+          const timing = await session.eval('window.__inspectorTiming');
+          readyMs = timing?.preview ?? null;
+          if (complete == null) {
+            timedOut = true;
+            failureReasons.push(`精细绘制超时（${readyTimeout} ms）`);
+          } else {
+            refinedMs = timing?.complete ?? null;
+            if (!Number.isFinite(readyMs) || !Number.isFinite(refinedMs) || refinedMs < readyMs) {
+              failureReasons.push('Inspector 绘制计时缺失或顺序无效');
+            }
+          }
+        }
+      }
+    }
+    if (!failureReasons.length) {
+      await session.eval('document.fonts && document.fonts.ready ? document.fonts.ready.then(function(){return true}) : true', { awaitPromise: true }).catch(() => {});
+    }
+    snap = await session.eval(IN_PAGE_SNAPSHOT);
+  } catch (e) {
+    failureReasons.push(e.message);
+  }
   const record = {
     url: scenario.url,
     navMs,
-    readyMs,
-    timedOut: readyMs == null,
+    readyMs: failureReasons.length ? null : readyMs,
+    refinedMs: failureReasons.length ? null : refinedMs,
+    timedOut,
+    failureReasons,
     consoleErrors: session.consoleErrors.filter((e) => !KNOWN_NOISE.some((re) => re.test(e))),
     snap,
     probe: await session.eval(scenario.probeExpr).catch((e) => ({ error: String(e) })),
@@ -284,7 +386,7 @@ async function visit(session, scenario, shotPath) {
     /* Resource Timing 的 resource 条目不含文档本身；若出现同名条目说明会重复相加 */
     documentAsResource: (snap.resources || []).some((r) => r.name === baseUrl + scenario.url),
   };
-  if (shotPath) {
+  if (shotPath && isValid(record)) {
     await session.screenshot(shotPath).catch((e) => failures.push(`首屏截图失败 ${shotPath}: ${e.message}`));
     const dir = path.dirname(shotPath);
     for (const [name, sel] of Object.entries(scenario.shotSelectors || {})) {
@@ -296,11 +398,11 @@ async function visit(session, scenario, shotPath) {
       }
     }
   }
-  record.shots = shotPath ? path.dirname(shotPath) : null;
+  record.shots = shotPath && isValid(record) ? path.dirname(shotPath) : null;
   return record;
 }
 
-async function runModels(session, label, shotsDir) {
+async function runModels(session, shotsDir) {
   const pages = [];
   for (const p of MODELS_PAGES) {
     const sc = modelsScenario(p);
@@ -312,7 +414,7 @@ async function runModels(session, label, shotsDir) {
 async function runDrt(session, shotsDir) {
   const initial = await visit(session, DRT, shotsDir ? path.join(shotsDir, 'drt-initial.png') : null);
   const steps = [];
-  for (const step of DRT_STEPS) {
+  for (const step of isValid(initial) ? DRT_STEPS : []) {
     /* 快照与起始时间必须在任何 change / click 之前：setup 本身就会触发请求 */
     const before = await session.eval(IN_PAGE_SNAPSHOT);
     const t0 = Date.now();
@@ -326,9 +428,9 @@ async function runDrt(session, shotsDir) {
       }
     }
     if (!applied) failures.push(`DRT ${step.id}: 控件在 6 s 内没有出现，操作无法执行`);
-    if (step.click) await session.eval(`document.querySelector(${JSON.stringify(step.click)}).click()`);
-    const waited = await session.waitFor(step.readyExpr, { timeout: 25000 });
-    const elapsed = Date.now() - t0;
+    if (applied && step.click) await session.eval(`document.querySelector(${JSON.stringify(step.click)}).click()`);
+    const waited = applied ? await session.waitFor(step.readyExpr, { timeout: readyTimeout }) : null;
+    const elapsed = waited == null ? null : Date.now() - t0;
     await session.eval('document.fonts && document.fonts.ready ? document.fonts.ready.then(function(){return true}) : true', { awaitPromise: true }).catch(() => {});
     const after = await session.eval(IN_PAGE_SNAPSHOT);
     /* 按条目计：Resource Timing 数组只追加，切片就是这一步新产生的请求（同 URL 重试也计入） */
@@ -341,7 +443,7 @@ async function runDrt(session, shotsDir) {
       kinds: classify(fresh),
       probe: await session.eval(DRT.probeExpr).catch((e) => ({ error: String(e) })),
     });
-    if (shotsDir) {
+    if (shotsDir && waited != null) {
       const base = path.join(shotsDir, 'drt-' + step.id);
       await session.screenshot(base + '.png').catch((e) => failures.push(`首屏截图失败 ${step.id}: ${e.message}`));
       for (const [name, sel] of Object.entries(DRT.shotSelectors)) {
@@ -363,6 +465,12 @@ async function runShared(session, shotsDir) {
   return pages;
 }
 
+function checkPages(label, pages) {
+  for (const page of pages) {
+    for (const reason of page.failureReasons) failures.push(`${label} ${page.url}: ${reason}`);
+  }
+}
+
 async function withContext(viewport, fn) {
   const ctx = await newContext(chrome.conn);
   try {
@@ -381,7 +489,7 @@ const results = [];
 
 try {
   for (let i = 1; i <= runs; i++) {
-    const entry = { run: i, cold: {}, chain: {}, warm: {}, drt: null, shared: null };
+    const entry = { run: i, cold: {}, chain: {}, warmup: {}, warm: {}, drt: null, shared: null };
     const shotBase = path.join(outDir, 'shots', `r${i}`);
 
     for (const [label, vp] of Object.entries(VP)) {
@@ -393,23 +501,29 @@ try {
         const sc = modelsScenario(p);
         const rec = await withContext(vp, (s) => visit(s, sc, path.join(shotBase, 'cold-' + label, sc.id + '.png')));
         coldPages.push(rec);
-        if (rec.timedOut) failures.push(`cold/${label}${p} 超时`);
       }
       entry.cold[label] = coldPages;
+      checkPages(`run ${i} cold/${label}`, coldPages);
 
       /* 首次连续访问：一个上下文，四页连续 */
-      entry.chain[label] = await withContext(vp, (s) => runModels(s, label, path.join(shotBase, 'chain-' + label)));
+      entry.chain[label] = await withContext(vp, (s) => runModels(s, path.join(shotBase, 'chain-' + label)));
+
+      checkPages(`run ${i} chain/${label}`, entry.chain[label]);
 
       /* 预热后重访：同一上下文先走一遍，再正式测量 */
       entry.warm[label] = await withContext(vp, async (s) => {
-        await runModels(s, label, null);              // 预热，流量不计
-        return runModels(s, label, path.join(shotBase, 'warm-' + label));
+        entry.warmup[label] = await runModels(s, null); // 预热，流量不计
+        return runModels(s, path.join(shotBase, 'warm-' + label));
       });
+      checkPages(`run ${i} warmup/${label}`, entry.warmup[label]);
+      checkPages(`run ${i} warm/${label}`, entry.warm[label]);
     }
 
     if (want('drt')) entry.drt = await withContext(VP.desktop, (s) => runDrt(s, path.join(shotBase, 'drt')));
     if (want('shared')) entry.shared = await withContext(VP.desktop, (s) => runShared(s, path.join(shotBase, 'shared')));
 
+    if (entry.drt) checkPages(`run ${i} DRT 初始页`, [entry.drt.initial]);
+    if (entry.shared) checkPages(`run ${i} shared`, entry.shared);
     const stepTimeouts = (entry.drt ? entry.drt.steps.filter((x) => x.timedOut).map((x) => x.id) : []);
     if (stepTimeouts.length) failures.push(`run ${i}: DRT 步骤超时 ${stepTimeouts.join(',')}`);
     results.push(entry);
@@ -437,69 +551,76 @@ function tableFor(title, rows) {
   lines.push('');
 }
 
+function pageStats(pages) {
+  const valid = pages.filter(isValid);
+  return [
+    ['HTML encodedBodySize（B）', valid.map((p) => p.snap.documentEncoded)],
+    ['HTML transferSize（B）', valid.map((p) => p.snap.documentTransfer)],
+    ['页面总 transferSize（B）', valid.map((p) => p.snap.transferSize)],
+    ['页面总 encodedBodySize（B）', valid.map((p) => p.snap.encodedBodySize)],
+    ['请求数', valid.map((p) => p.snap.requests)],
+    ['缓存命中条目数', valid.map((p) => p.kinds.cacheHits)],
+    ['FCP (ms)', valid.map((p) => p.snap.fcps ?? p.snap.fcpFallback)],
+    ['LCP (ms)', valid.map((p) => p.snap.lcp)],
+    ['图形可用 (ms)', valid.map((p) => p.readyMs)],
+  ];
+}
+
 for (const label of ['desktop', 'mobile']) {
   if (!want('models-' + label)) continue;
-  const cold = results.flatMap((r) => r.cold[label] || []);
-  const chain = results.map((r) => r.chain[label] || []);
-  const warm = results.flatMap((r) => r.warm[label] || []);
+  const phases = [
+    ['单页冷启动', results.map((r) => r.cold[label])],
+    ['首次连续访问', results.map((r) => r.chain[label])],
+    ['预热后重访', results.map((r) => r.warmup[label].every(isValid) ? r.warm[label] : [])],
+  ];
+  for (const [phase, rounds] of phases) {
+    for (const url of MODELS_PAGES) {
+      tableFor(`模型页 ${label} · ${phase} · ${url}`, pageStats(rounds.flat().filter((p) => p.url === url)));
+    }
+    tableFor(`模型页 ${label} · ${phase} · 每轮四页合计`, [
+      ['四页总 transferSize（B）', rounds.map((pages) => modelTotal(pages, (p) => p.snap.transferSize))],
+      ['四页总 encodedBodySize（B）', rounds.map((pages) => modelTotal(pages, (p) => p.snap.encodedBodySize))],
+      ['四页总请求数', rounds.map((pages) => modelTotal(pages, (p) => p.snap.requests))],
+      ['Munsell JSON 完整下载次数', rounds.map((pages) => modelTotal(pages, (p) => p.kinds.munsellJsonDownloads))],
+      ['Munsell JSON 传输字节（B）', rounds.map((pages) => modelTotal(pages, (p) => p.kinds.munsellJsonTransfer))],
+      ['Munsell JSON 编码字节（B）', rounds.map((pages) => modelTotal(pages, (p) => p.kinds.munsellJsonEncoded))],
+      ['四页图形可用合计 (ms)', rounds.map((pages) => modelTotal(pages, (p) => p.readyMs))],
+    ]);
+  }
 
-  tableFor(`模型页 ${label} · 单页冷启动（每页每轮新上下文）`, [
-    ['HTML encodedBodySize（B）', cold.map((p) => p.snap.documentEncoded)],
-    ['HTML transferSize（B）', cold.map((p) => p.snap.documentTransfer)],
-    ['页面总 transferSize（B）', cold.map((p) => p.snap.transferSize)],
-    ['页面总 encodedBodySize（B）', cold.map((p) => p.snap.encodedBodySize)],
-    ['请求数', cold.map((p) => p.snap.requests)],
-    ['FCP (ms)', cold.map((p) => p.snap.fcps ?? p.snap.fcpFallback)],
-    ['LCP (ms)', cold.map((p) => p.snap.lcp)],
-    ['图形可用 (ms)', cold.map((p) => p.readyMs)],
-  ]);
-
-  tableFor(`模型页 ${label} · 首次连续访问（每轮四页加总）`, [
-    ['四页总 transferSize（B）', chain.map((pages) => sum(pages, (p) => p.snap.transferSize))],
-    ['四页总 encodedBodySize（B）', chain.map((pages) => sum(pages, (p) => p.snap.encodedBodySize))],
-    ['四页总请求数', chain.map((pages) => sum(pages, (p) => p.snap.requests))],
-    ['Munsell JSON 完整下载次数', chain.map((pages) => sum(pages, (p) => p.kinds.munsellJsonDownloads))],
-    ['Munsell JSON 传输字节（B）', chain.map((pages) => sum(pages, (p) => p.kinds.munsellJsonTransfer))],
-    ['Munsell JSON 编码字节（B）', chain.map((pages) => sum(pages, (p) => p.kinds.munsellJsonEncoded))],
-    ['四页图形可用合计 (ms)', chain.map((pages) => sum(pages, (p) => p.readyMs))],
-  ]);
-
-  tableFor(`模型页 ${label} · 预热后重访（缓存命中）`, [
-    ['HTML transferSize（B）', warm.map((p) => p.snap.documentTransfer)],
-    ['页面总 transferSize（B）', warm.map((p) => p.snap.transferSize)],
-    ['页面总 encodedBodySize（B）', warm.map((p) => p.snap.encodedBodySize)],
-    ['请求数', warm.map((p) => p.snap.requests)],
-    ['缓存命中条目数', warm.map((p) => p.kinds.cacheHits)],
-    ['图形可用 (ms)', warm.map((p) => p.readyMs)],
-  ]);
-
-  const docDup = cold.concat(chain.flat(), warm).filter((p) => p.documentAsResource).length;
+  const docDup = results.flatMap((r) => [
+    ...r.cold[label], ...r.chain[label], ...r.warm[label],
+  ]).filter((p) => p.documentAsResource).length;
   lines.push(`文档重复计入的页面：${docDup}（应为 0）`, '');
 }
 
 if (want('drt')) {
-  const drts = results.map((r) => r.drt).filter(Boolean);
+  const drts = results.map((r) => r.drt).filter((d) => d && isValid(d.initial));
   tableFor('DRT · Fusion（每轮新上下文）', [
+    ['初始图形可用 (ms)', drts.map((d) => d.initial.readyMs)],
     ['初始 Fusion 数据请求数', drts.map((d) => d.fusionInitialRequests)],
     ['初始页面 transferSize（B）', drts.map((d) => d.initial.snap.transferSize)],
     ['初始 FCP (ms)', drts.map((d) => d.initial.snap.fcps ?? d.initial.snap.fcpFallback)],
     ['初始 LCP (ms)', drts.map((d) => d.initial.snap.lcp)],
     ...DRT_STEPS.flatMap((s) => [
       [`${s.id} 耗时 (ms)`, drts.map((d) => (d.steps.find((x) => x.id === s.id) || {}).elapsedMs)],
-      [`${s.id} 新增传输（B）`, drts.map((d) => (d.steps.find((x) => x.id === s.id) || {}).freshTransfer)],
-      [`${s.id} 请求数`, drts.map((d) => ((d.steps.find((x) => x.id === s.id) || {}).fresh || []).length)],
+      [`${s.id} 新增传输（B）`, drts.map((d) => d.steps.find((x) => x.id === s.id && x.elapsedMs != null)?.freshTransfer)],
+      [`${s.id} 请求数`, drts.map((d) => d.steps.find((x) => x.id === s.id && x.elapsedMs != null)?.fresh.length)],
     ]),
   ]);
 }
 
 if (want('shared')) {
   const shared = results.flatMap((r) => r.shared || []);
-  tableFor('共享资源回归（每轮新上下文）', [
-    ['页面总 transferSize（B）', shared.map((p) => p.snap.transferSize)],
-    ['请求数', shared.map((p) => p.snap.requests)],
-    ['FCP (ms)', shared.map((p) => p.snap.fcps ?? p.snap.fcpFallback)],
-    ['图形可用 (ms)', shared.map((p) => p.readyMs)],
-  ]);
+  for (const scenario of SHARED) {
+    const pages = shared.filter((p) => p.url === scenario.url && isValid(p));
+    const stats = pageStats(pages);
+    if (scenario.completeExpr) {
+      stats.at(-1)[0] = '首个预览 (ms)';
+      stats.push(['精细绘制 (ms)', pages.map((p) => p.refinedMs)]);
+    }
+    tableFor(`共享资源回归 · ${scenario.url}`, stats);
+  }
 }
 
 /* 控制台错误与失败记录：都不静默 */

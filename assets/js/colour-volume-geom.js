@@ -209,13 +209,13 @@
     { fix: 2, val: 0 }, { fix: 2, val: 1 }
   ];
 
-  function normalAt(space, coord, rgb, u, v, eps, fix, o) {
+  function normalAt(space, coord, rgb, u, v, eps, fix, o, center) {
     function bump(c) {
       var d = rgb.slice();
       d[c] = rgb[c] + eps > 1 ? rgb[c] - eps : rgb[c] + eps;
       return d;
     }
-    var p0 = pointFor(space, coord, rgb, o);
+    var p0 = center || pointFor(space, coord, rgb, o);
     var pa = pointFor(space, coord, bump(u), o);
     var pb = pointFor(space, coord, bump(v), o);
     if (!p0 || !pa || !pb) return null;
@@ -233,7 +233,8 @@
     if (fix !== undefined) {
       var d1 = rgb.slice(); d1[fix] = Math.min(1, rgb[fix] + eps);
       var d2 = rgb.slice(); d2[fix] = Math.max(0, rgb[fix] - eps);
-      var p1 = pointFor(space, coord, d1, o), p2 = pointFor(space, coord, d2, o);
+      var p1 = d1[fix] === rgb[fix] ? p0 : pointFor(space, coord, d1, o);
+      var p2 = d2[fix] === rgb[fix] ? p0 : pointFor(space, coord, d2, o);
       var dir = p1 && p2 ? [p1[0] - p2[0], p1[1] - p2[1], p1[2] - p2[2]]
               : (p1 ? [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]
                     : (p2 ? [p0[0] - p2[0], p0[1] - p2[1], p0[2] - p2[2]] : null));
@@ -291,7 +292,7 @@
           pos.push(p[0], p[1], p[2]);
           var c = space.color(useRgb);
           col.push(c[0], c[1], c[2]);
-          var n = normalAt(space, coord, useRgb, u, v, 1 / (N * 400), face.fix, o) || [0, 0, 1];
+          var n = normalAt(space, coord, useRgb, u, v, 1 / (N * 400), face.fix, o, p) || [0, 0, 1];
           nor.push(n[0], n[1], n[2]);
         }
       }
@@ -713,14 +714,14 @@
     return { pos: new Float32Array(pos), nor: new Float32Array(nor) };
   }
 
-  function buildGrid(space, coord, N, step, o) {
+  function buildGrid(space, coord, N, step, o, positionsOnly) {
     var pos = [], nor = [];
     function line(pts) {
       for (var i = 1; i < pts.length; i++) {
         var a = pts[i - 1], b = pts[i];
         if (!a || !b) continue;
         pos.push(a[0][0], a[0][1], a[0][2], b[0][0], b[0][1], b[0][2]);
-        nor.push(a[1][0], a[1][1], a[1][2], b[1][0], b[1][1], b[1][2]);
+        if (!positionsOnly) nor.push(a[1][0], a[1][1], a[1][2], b[1][0], b[1][1], b[1][2]);
       }
     }
     function sample(face, u, v, i, j) {
@@ -730,7 +731,7 @@
       rgb[v] = j / N;
       var p = pointFor(space, coord, rgb, o);
       if (!p) return null;
-      var n = normalAt(space, coord, rgb, u, v, 1 / (N * 400), face.fix, o) || [0, 0, 1];
+      var n = positionsOnly ? null : (normalAt(space, coord, rgb, u, v, 1 / (N * 400), face.fix, o, p) || [0, 0, 1]);
       return [p, n];
     }
     FACES.forEach(function (face) {
@@ -746,7 +747,7 @@
         line(pts2);
       }
     });
-    return { pos: new Float32Array(pos), nor: new Float32Array(nor) };
+    return positionsOnly ? { pos: new Float32Array(pos) } : { pos: new Float32Array(pos), nor: new Float32Array(nor) };
   }
 
   /* ---------- 多基色（自定义原色） ----------
@@ -1354,7 +1355,7 @@
     var B = clamp01((rgb && rgb[2]) || 0);
     var b = (isFinite(beta) && beta > 0) ? beta : 0;
     if (mode === 'additive') {
-      /* 白通道原样替代最小值：省电且严格加色，物理输出与标准 RGB 完全一致 */
+      /* 白通道替代共同分量：理想模型输出与标准 RGB 一致，功耗取决于通道效率 */
       var m = Math.min(R, G, B);
       var w = b > 1e-9 ? Math.min(m / b, 1) : 0;
       return [R - b * w, G - b * w, B - b * w, w];

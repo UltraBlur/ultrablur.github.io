@@ -802,7 +802,7 @@
     } else if (slug === 'lab') {
       var fx = fLab(xyz[0] / W[0]), fy = fLab(xyz[1] / W[1]), fz = fLab(xyz[2] / W[2]);
       var vL = lab(xyz, W);
-      row('XYZ（Y = 1，D65）', xyz);
+      row('XYZ（D65 参考白 Y = 1）', xyz);
       row('X/X_n, Y/Y_n, Z/Z_n', [xyz[0] / W[0], xyz[1] / W[1], xyz[2] / W[2]]);
       row('f(t) = t^⅓（t > ε）', [fx, fy, fz]);
       row('L*, a*, b*', [vL[1], vL[0], vL[2]]);
@@ -810,7 +810,7 @@
       var dv = xyz[0] + 15 * xyz[1] + 3 * xyz[2];
       var dn = W[0] + 15 * W[1] + 3 * W[2];
       var vU = luv(xyz, W);
-      row('XYZ（Y = 1，D65）', xyz);
+      row('XYZ（D65 参考白 Y = 1）', xyz);
       row('Y/Y_n, L*', [xyz[1] / W[1], vU[1]]);
       row('u′ = 4X/d, v′ = 9Y/d', [4 * xyz[0] / dv, 9 * xyz[1] / dv]);
       row('白点 u′_n, v′_n', [4 * W[0] / dn, 9 * W[1] / dn]);
@@ -818,14 +818,14 @@
     } else if (slug === 'oklab') {
       var okLms = mulv(OK_M1, xyz);
       var vO = oklab(xyz);
-      row('XYZ（Y = 1，D65）', xyz);
+      row('XYZ（D65 参考白 Y = 1）', xyz);
       row('M₁ · XYZ → LMS', okLms);
       row('LMS^⅓', [Math.cbrt(okLms[0]), Math.cbrt(okLms[1]), Math.cbrt(okLms[2])]);
       row('L, a, b', [vO[1], vO[0], vO[2]]);
     } else if (slug === 'ipt') {
       var ipLms = mulv(IPT_XYZ_LMS, xyz);
       var vI = ipt(xyz);
-      row('XYZ（Y = 1，D65）', xyz);
+      row('XYZ（D65 参考白 Y = 1）', xyz);
       row('M · XYZ → LMS（D65 归一）', ipLms);
       row('sgn·|LMS|^0.43', [signPow(ipLms[0], 0.43), signPow(ipLms[1], 0.43), signPow(ipLms[2], 0.43)]);
       row('I, P, T', [vI[1], vI[0], vI[2]]);

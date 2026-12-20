@@ -5,24 +5,22 @@ draft = false
 type = "colour"
 layout = "cat-single"
 year = 1902
-standard = "von Kries 1902"
+standard = "von Kries 1902 · Hunt–Pointer–Estevez"
 cone = "HPE（Hunt–Pointer–Estevez），按 D65 归一化"
 coneEn = "Hunt–Pointer–Estevez, normalised to D65"
 matrix = [[0.40024, 0.70760, -0.08081], [-0.22630, 1.16532, 0.04570], [0, 0, 0.91822]]
 matrixInv = [[1.859936387456, -1.129381618580, 0.219897409596], [0.361191436242, 0.638812463285, -0.000006370597], [0, 0, 1.089063623097]]
 srcWhite = "D65"
 dstWhite = "D50"
-intro = "系数律：把 XYZ 换成锥体响应，逐通道乘一个系数，使源白落到参考白上。"
-dNote = "系数律本身不带 D；把不完全适应并进式子的做法见「基本问题」页。"
-dNoteEn = "The law itself carries no D; folding incomplete adaptation into it is described on the basic-problems page."
+intro = "von Kries 系数律在 Hunt–Pointer–Estevez（HPE）生理近似锥体空间上的现代实现。"
+dNote = "1902 年原始系数律仅针对完全适应（D = 1）；不完全适应插值形式见「基本问题」页。"
+dNoteEn = "The original 1902 coefficient law assumes complete adaptation (D = 1); see Basic problems for incomplete-adaptation extensions."
 sources = [
-  { title = "von Kries, J. (1902). Festschrift der Albrecht-Ludwigs-Universität." },
+  { title = "von Kries, J. (1902). Chromatic adaptation. In Festschrift der Albrecht-Ludwigs-Universität." },
   { title = "Hunt, R. W. G. (2004). The Reproduction of Colour (6th ed.). Wiley." }
 ]
 +++
 
-## 系数律与现代实现
+von Kries (1902) 提出了三通道锥体响应各自独立乘增益系数的假设；当时尚无 CIE XYZ 标准，现代色彩学中常以 HPE 锥体基矩阵作为“经典 von Kries 变换”的代表。
 
-von Kries 在 1902 年提出的是「系数律」思路：把三类锥体响应各自乘一个系数，让源白对齐到目标白。当时还没有 CIE XYZ 和现代锥体基函数，上面展示的 XYZ → HPE 矩阵是后来的现代实现。
-
-HPE 矩阵常见有两种归一化写法：本页这组让 D65 白点映到接近 (1, 1, 1)（按站内四位小数算是 1.000004 / 1.000002 / 0.999995）；CIECAM02 用的那组（CIE 15:2018 式 D.9）第三行是 [0, 0, 1]。理论上两组只差每行一个常数倍（约 1.0270 / 0.9847 / 0.9182），系数律对逐行缩放不变，所以两套 HPE 的适应结果几乎完全一样（仅因系数舍入存在极微小的数值差）。
+HPE 矩阵常见两种逐行归一化版本：本页矩阵将 D65 白点归一到 `(1, 1, 1)`（按站内四位小数 `xy` 计算为 `1.000004, 1.000002, 0.999995`）；CIECAM02 所用的版本（CIE 15:2018 式 D.9）按等能白 `E` 归一，第三行为 `[0, 0, 1]`。对角系数律 `M⁻¹ · diag(R_wr/R_w, …) · M` 对 `M` 的逐行常数倍缩放严格不变，两版 HPE 的适应矩阵仅相差系数舍入尾差。

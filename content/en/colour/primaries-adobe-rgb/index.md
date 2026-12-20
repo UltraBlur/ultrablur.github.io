@@ -1,4 +1,7 @@
 +++
+sources = [
+  { title = "ICC: Three Component Color Encoding Registry", url = "https://registry.color.org/rgb-registry/adobergb" },
+]
 title = "Adobe RGB primaries (D65)"
 aliases = ["/en/colour/adobe-rgb/"]
 type = "colour"

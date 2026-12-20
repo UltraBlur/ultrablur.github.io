@@ -358,8 +358,8 @@
 
   var solidProg = program(
     'attribute vec3 aPos; attribute vec3 aNor; attribute vec3 aCol;' +
-    'uniform mat4 uVP; varying vec3 vNor; varying vec3 vCol;' +
-    'void main(){ vNor = aNor; vCol = aCol; gl_Position = uVP * vec4(aPos, 1.0); }',
+    'uniform mat4 uVP; uniform float uZSign; varying vec3 vNor; varying vec3 vCol;' +
+    'void main(){ vNor = vec3(aNor.xy, aNor.z * uZSign); vCol = aCol; gl_Position = uVP * vec4(aPos, 1.0); }',
     'precision mediump float; varying vec3 vNor; varying vec3 vCol;' +
     'void main(){ vec3 n = normalize(vNor);' +
     'float d = abs(dot(n, normalize(vec3(0.42, 0.78, 0.46))));' +
@@ -393,6 +393,7 @@
     nor: gl.getAttribLocation(solidProg, 'aNor'),
     col: gl.getAttribLocation(solidProg, 'aCol'),
     vp: gl.getUniformLocation(solidProg, 'uVP'),
+    zSign: gl.getUniformLocation(solidProg, 'uZSign')
   };
   var lineLoc = {
     pos: gl.getAttribLocation(lineProg, 'aPos'),
@@ -601,11 +602,11 @@
      所以连 grew 的例外都不给——fitDist / fitHalfH / dist / zoom 一个数都不动。
      只有「不改色体、不改取景框」的开关才可以用这个选项。 */
   var customVersion = 0;
-  var rgbwVersion = 0;
   var primaryCache = null;
   var axesCache = {};
   var gridCache = null;
   var overlayDataCache = {};
+  var rgbwEnvelopeCache = null;
   var refLayerCache = {};
   /* xyY 底部马蹄形：几何只依赖光谱轨迹数据，按 envKey 缓存已换到屏幕坐标的顶点 */
   var xyFloorCache = {};
@@ -641,7 +642,7 @@
     var vopts = viewOpts();
     var envKey = envKeyOf(coord);
     var primaryId = state.primary === CUSTOM_SLUG ? (CUSTOM_SLUG + ':' + customVersion)
-      : state.primary === RGBW_SLUG ? (RGBW_SLUG + ':' + rgbwVersion)
+      : state.primary === RGBW_SLUG ? [RGBW_SLUG, primary.baseSlug, primary.mode, primary.beta, primary.whiteY].join(':')
       : state.primary;
     var primaryKey = [primaryId, envKey, N].join('|');
 
@@ -791,7 +792,10 @@
     var liveLayers = {};
     function setLayerBuf(key, cacheKey, buildPos, color) {
       liveLayers[key] = true;
-      var cached = overlayDataCache[key + '|' + cacheKey];
+      var dynamic = key === 'overlayRgbwEnv';
+      var cached = dynamic
+        ? rgbwEnvelopeCache && rgbwEnvelopeCache.key === cacheKey && rgbwEnvelopeCache.pos
+        : overlayDataCache[key + '|' + cacheKey];
       if (!cached) {
         var rawPos = buildPos();
         if (rawPos && rawPos.length) {
@@ -800,7 +804,8 @@
         } else {
           cached = new Float32Array(0);
         }
-        overlayDataCache[key + '|' + cacheKey] = cached;
+        if (dynamic) rgbwEnvelopeCache = { key: cacheKey, pos: cached };
+        else overlayDataCache[key + '|' + cacheKey] = cached;
       }
       if (cached.length) {
         activeLayers.push({ key: key, pos: cached });
@@ -871,7 +876,7 @@
         if (!cachedRef) {
           var refGrid = refSpace.multi
             ? geom.buildMultiGrid(refSpace, coord, N, vopts)
-            : geom.buildGrid(refSpace, coord, Math.min(N, 20), 3, vopts);
+            : geom.buildGrid(refSpace, coord, Math.min(N, 20), 3, vopts, true);
           cachedRef = copyF32(refGrid.pos);
           applyFrame(cachedRef, frame);
           refLayerCache[refKey] = cachedRef;
@@ -888,12 +893,12 @@
         }
       }
     }
-    /* RGBW 驱动模拟：硬件四通道全开张成的 Zonotope 包络。驱动算法的输出永远在它
-       里面，叠一层线框就能一眼看出「算法把哪块光学能力丢掉了」。 */
+    /* RGBW 理论包络随独立通道权重及坐标参考白变化。 */
     if (state.primary === RGBW_SLUG && state.rgbw && state.rgbw.env &&
         primary.envelope && primary.envelope.dim === 3) {
       var envSpace = primary.envelope;
-      setLayerBuf('overlayRgbwEnv', envKey + '|v' + rgbwVersion, function () {
+      var envelopeKey = [envKey, primary.baseSlug, primary.beta, primary.whiteY].join('|');
+      setLayerBuf('overlayRgbwEnv', envelopeKey, function () {
         return geom.buildMultiGrid(envSpace, coord, 8, vopts).pos;
       }, [0.29, 0.42, 0.62, 0.55]);
     }
@@ -943,7 +948,7 @@
       if (!gridCache || gridCache.key !== primaryKey) {
         var grid = primary.multi
           ? geom.buildMultiGrid(primary, coord, N, vopts)
-          : geom.buildGrid(primary, coord, N, Math.max(2, Math.round(N / 6)), vopts);
+          : geom.buildGrid(primary, coord, N, Math.max(2, Math.round(N / 6)), vopts, true);
         applyFrame(grid.pos, frame);
         gridCache = { key: primaryKey, pos: grid.pos };
       }
@@ -1014,6 +1019,7 @@
           } : null,
           wlo: rgbwSpace ? rgbwSpace.wlo : null,
           clo: rgbwSpace ? rgbwSpace.clo : null,
+          rgbwEnvelopeCacheEntries: rgbwEnvelopeCache ? 1 : 0,
           locusValid: state.locusValid,
           locusReason: state.locusReason
         };
@@ -1123,6 +1129,7 @@
 
   var VP = new Float32Array(16);
   var dirty = true;
+  var renderVersion = 0;
   var rafId = 0;
   var lastTime = 0;
   var AUTO_RAD_PER_SEC = 0.0035 * 60;
@@ -1133,6 +1140,7 @@
   }
 
   function requestRender() {
+    host.setAttribute('data-vol-state-version', ++renderVersion);
     dirty = true;
     scheduleFrame();
   }
@@ -1250,6 +1258,7 @@
     if (b && b.count) {
       gl.useProgram(solidProg);
       gl.uniformMatrix4fv(solidLoc.vp, false, VP);
+      gl.uniform1f(solidLoc.zSign, state.frame.zSign);
       gl.bindBuffer(gl.ARRAY_BUFFER, b.pos);
       gl.enableVertexAttribArray(solidLoc.pos);
       gl.vertexAttribPointer(solidLoc.pos, 3, gl.FLOAT, false, 0, 0);
@@ -1284,6 +1293,9 @@
     gl.disable(gl.BLEND);
 
     updateLabels(proj, view);
+    if (b && b.count > 0 && canvas.width > 0 && canvas.height > 0 && !gl.isContextLost()) {
+      host.setAttribute('data-vol-rendered-version', renderVersion);
+    }
   }
 
   function drawFlat(key, alpha) {
@@ -1407,6 +1419,11 @@
       var bh = Math.max(12, el.offsetHeight || 13);
       var padX = l.cls === 'is-axis' ? 4 : 2;
       var padY = l.cls === 'is-axis' ? 3 : 1;
+      // 窄屏下固定偏移可能把轴名推到画布外。只约束投影点仍在视口内的轴名。
+      if (l.cls === 'is-axis-name' && s[0] >= 0 && s[0] <= w && s[1] >= 0 && s[1] <= h) {
+        x = Math.max(bw / 2 + padX, Math.min(w - bw / 2 - padX, x));
+        y = Math.max(bh / 2 + padY, Math.min(h - bh / 2 - padY, y));
+      }
       var box = { l: x - bw / 2 - padX, r: x + bw / 2 + padX, t: y - bh / 2 - padY, b: y + bh / 2 + padY };
       if (l.cls === 'is-axis' && overlaps(box)) {
         el.style.opacity = '0';
@@ -1417,7 +1434,7 @@
         for (var ni = 0; ni < nudges.length; ni++) {
           var nx = x + nudges[ni][0], ny = y + nudges[ni][1];
           var nb = { l: nx - bw / 2 - 2, r: nx + bw / 2 + 2, t: ny - bh / 2 - 1, b: ny + bh / 2 + 1 };
-          if (!overlaps(nb)) { x = nx; y = ny; box = nb; break; }
+          if (nb.l >= 0 && nb.r <= w && nb.t >= 0 && nb.b <= h && !overlaps(nb)) { x = nx; y = ny; box = nb; break; }
         }
       }
       placed.push(box);
@@ -1428,6 +1445,7 @@
   }
 
   function frameLoop(now) {
+    if (rgbwInputPending) applyRgbw(true);
     rafId = 0;
     if (state.auto) {
       if (lastTime > 0 && typeof now === 'number') {
@@ -2626,6 +2644,7 @@
 
   /* ---------- RGBW 驱动模拟面板 ---------- */
 
+  var rgbwInputPending = false;
   var rgbwPanel = document.querySelector('[data-vol-rgbw]');
   var rgbwStatusEl = document.querySelector('[data-vol-rgbw-status]');
 
@@ -2667,7 +2686,7 @@
     updateRgbwReadout();
   }
 
-  /* 状态栏：CLO / WLO 与当前算法的物理特征（特征句取自下拉项的 data-note，中英同源） */
+  /* 状态栏的所有 Y 值以 RGB 满白为 1。 */
   function updateRgbwReadout() {
     var sp = rgbwSpace;
     var data = state.rgbw || DEFAULT_RGBW;
@@ -2675,8 +2694,14 @@
     if (betaEl) betaEl.textContent = 'β = ' + Number(data.beta).toFixed(2);
     if (!rgbwStatusEl) return;
     if (state.primary !== RGBW_SLUG || !sp) { rgbwStatusEl.textContent = ''; return; }
-    var txt = 'CLO = ' + sp.clo.toFixed(2) + ' · WLO = ' + sp.wlo.toFixed(2) +
-      ' · WLO / CLO = ' + (sp.wlo / sp.clo).toFixed(2) + '×';
+    var refEl = rgbwEl('vol-rgbw-ref');
+    if (refEl) {
+      var wloOption = refEl.options[1];
+      wloOption.textContent = T('驱动白', 'Drive white') + ' (Y = ' + sp.wlo.toFixed(2) + ')';
+    }
+    var txt = T('参考白 Y = ', 'Reference white Y = ') + sp.whiteY.toFixed(2) +
+      ' · ' + T('驱动白 Y = ', 'Drive white Y = ') + sp.wlo.toFixed(2) +
+      ' · ' + T('四通道独立全开 Y = ', 'All four channels at full drive Y = ') + (1 + sp.beta).toFixed(2);
     var modeEl = rgbwEl('vol-rgbw-mode');
     var note = '';
     if (modeEl) {
@@ -2695,44 +2720,38 @@
     if (rgbwPanel) rgbwPanel.hidden = state.primary !== RGBW_SLUG;
   }
 
-  /* 全实时：改控件立刻重建色体；拖 β 滑块时不写 URL，松手（change）才落盘 */
-  function applyRgbw(opts) {
-    var live = !!(opts && opts.live);
-    var commit = !!(opts && opts.commit);
-    var wasSim = state.primary === RGBW_SLUG && !!rgbwSpace;
-    var keepHalfH = (wasSim && state.fitHalfH > 0 && isFinite(state.fitHalfH))
-      ? state.fitHalfH / state.zoom : 0;
-    state.rgbw = readRgbwControls();
-    var sp = buildRgbwSpace(state.rgbw);
-    if (!sp) return;
-    rgbwSpace = sp;
-    rgbwVersion++;
-    state.primary = RGBW_SLUG;
-    if (primarySel) primarySel.value = RGBW_SLUG;
-    if (!live) fillRgbwPanel(state.rgbw);
-    syncRgbwPanel();
-    updateRgbwReadout();
-    rebuild();
-    keepViewAfterRebuild(wasSim, keepHalfH);
-    if (!live || commit) persistState();
+  /* 连续滑块输入合到绘制帧，change 应用最后值并写回 URL。 */
+  function applyRgbw(live) {
+    rgbwInputPending = false;
+    if (state.primary !== RGBW_SLUG) return;
+    var next = readRgbwControls();
+    var prev = state.rgbw;
+    var geometryChanged = !rgbwSpace || !prev || next.base !== prev.base ||
+      next.mode !== prev.mode || next.beta !== prev.beta || next.refScale !== prev.refScale;
+    var envelopeChanged = !prev || next.env !== prev.env;
+    if (geometryChanged) {
+      var sp = buildRgbwSpace(next);
+      if (!sp) return;
+      var keepHalfH = state.fitHalfH / state.zoom;
+      rgbwSpace = sp;
+      state.rgbw = next;
+      updateRgbwReadout();
+      rebuild();
+      keepViewAfterRebuild(true, keepHalfH);
+    } else if (envelopeChanged) {
+      state.rgbw = next;
+      rebuild({ lockCamera: true });
+    }
+    if (!live) persistState();
   }
 
-  bind('vol-rgbw-base', 'change', function () { applyRgbw(); });
-  bind('vol-rgbw-mode', 'change', function () { applyRgbw(); });
-  bind('vol-rgbw-ref', 'change', function () { applyRgbw(); });
-  bind('vol-rgbw-env', 'change', function () {
-    if (!state.rgbw) state.rgbw = readRgbwControls();
-    var envEl = rgbwEl('vol-rgbw-env');
-    state.rgbw.env = envEl ? !!envEl.checked : true;
-    /* 包络只是一层线框：不动色体也不动取景框 */
-    rebuild({ lockCamera: true });
-    persistState();
+  ['base', 'mode', 'ref', 'env', 'beta'].forEach(function (id) {
+    bind('vol-rgbw-' + id, 'change', function () { applyRgbw(false); });
   });
   bind('vol-rgbw-beta', 'input', function () {
-    applyRgbw({ live: true });
-  });
-  bind('vol-rgbw-beta', 'change', function () {
-    applyRgbw({ live: true, commit: true });
+    if (state.primary !== RGBW_SLUG) return;
+    rgbwInputPending = true;
+    requestRender();
   });
 
   var refSel = bind('vol-ref', 'change', function (e) {
@@ -2743,6 +2762,8 @@
   });
 
   var primarySel = bind('vol-space', 'change', function (e) {
+    if (rgbwInputPending && state.rgbw) fillRgbwPanel(state.rgbw);
+    rgbwInputPending = false;
     state.primary = e.target.value;
     if (state.primary === CUSTOM_SLUG && !customSpace) {
       customSpace = buildCustomSpace(state.custom || DEFAULT_CUSTOM);
@@ -2750,7 +2771,6 @@
     if (state.primary === RGBW_SLUG && !rgbwSpace) {
       state.rgbw = state.rgbw || readRgbwControls();
       rgbwSpace = buildRgbwSpace(state.rgbw);
-      rgbwVersion++;
       fillRgbwPanel(state.rgbw);
     }
     updateRgbwReadout();
@@ -2831,13 +2851,13 @@
     addItem('is-solid', T('实体 · ', 'Solid · ') + primaryName);
     if (hasRef) addItem('is-ref', T('线框 · ', 'Wireframe · ') + refName);
     if (state.primary === RGBW_SLUG && state.rgbw && state.rgbw.env) {
-      addItem('is-env', T('线框 · 物理 Zonotope 包络', 'Wireframe · Hardware Zonotope envelope'));
+      addItem('is-env', T('线框 · 理论硬件包络', 'Wireframe · Theoretical hardware envelope'));
     }
     if (state.layers.pointer && pointerSpace) {
       addItem('is-pointer', "Pointer's Gamut" + (state.points ? T('（含 576 格点）', ' (+576 pts)') : ''));
     }
     if (state.layers.munsell && MUNSELL && MUNSELL.points) {
-      addItem('is-munsell', 'Munsell 2734');
+      addItem('is-munsell', T('Munsell 色样', 'Munsell samples'));
     }
     if (state.layers.locus && state.locusValid && LOCUS3D && LOCUS3D.points) {
       addItem('is-locus', T('光谱轨迹', 'Spectral locus'));
@@ -2923,11 +2943,11 @@
         'Current reference white luminance Yw ≠ 1 does not match the 3D spectral locus scale (555 nm = 1); disabled.');
     }
     if (reason === 'non-d65') {
-      return T('当前空间参考白不是 D65，而三维光谱轨迹固定按 D65 换算，在此坐标系下无物理意义，已自动关闭。',
-        'Current space white is not D65 while the 3D spectral locus uses D65; disabled in this white-dependent coordinate.');
+      return T('当前空间参考白不是 D65，光谱轨迹按 D65 换算。当前坐标依赖参考白，已隐藏轨迹。切换到 D65 或不依赖参考白的坐标后可重新启用。',
+        'The spectral locus uses D65, while the current space has a different white. Choose D65 or a white-independent coordinate to enable it.');
     }
-    return T('当前状态下三维光谱轨迹无物理意义，已自动关闭。',
-      '3D spectral locus has no physical meaning in the current state; disabled.');
+    return T('当前设置无法显示三维光谱轨迹。调整参考白或坐标后可重新启用。',
+      'The current settings cannot display the 3D spectral locus. Change the reference white or coordinates to enable it.');
   }
 
   function syncLocusToggle(info) {
@@ -3022,6 +3042,7 @@
   }
 
   function applyQueryState(q, isInit) {
+    rgbwInputPending = false;
     state.primary = q.space;
     state.coord = q.coord;
     if (state.coord === 'jmh' && !JMH) state.coord = 'lab';
@@ -3062,7 +3083,6 @@
     rgbwSpace = null;
     if (state.primary === RGBW_SLUG) {
       rgbwSpace = buildRgbwSpace(state.rgbw);
-      rgbwVersion++;
     }
 
     var spaceEl = document.getElementById('vol-space');
@@ -3173,7 +3193,7 @@
       base: DEFAULT_RGBW.base, mode: DEFAULT_RGBW.mode, beta: DEFAULT_RGBW.beta,
       refScale: DEFAULT_RGBW.refScale, env: DEFAULT_RGBW.env
     };
-    if (state.primary === RGBW_SLUG) { rgbwSpace = buildRgbwSpace(state.rgbw); rgbwVersion++; }
+    if (state.primary === RGBW_SLUG) { rgbwSpace = buildRgbwSpace(state.rgbw); }
     updateCoordNote();
     updateCondVisibility();
     renderCustomRows(DEFAULT_CUSTOM);

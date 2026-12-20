@@ -560,9 +560,8 @@
   /* ---------------- 文件名 ---------------- */
   function shortName(side) {
     if (side.fileName) return side.fileName;
-    var base = side.sourceSpace || side.name || side.slug || 'space';
-    base = String(base).replace(/\.fls(pace|1|2)$/i, '');
-    var short = base.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    var base = side.exportName || side.name || side.slug || 'space';
+    var short = String(base).replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
     if (short) return short;
     return side.mode === 'custom' ? 'Custom' : 'space';
   }
@@ -720,22 +719,15 @@
   }
 
   function filmLightSpace(side) {
-    if (side.sourceSpace) return String(side.sourceSpace).replace(/\.flspace$/i, '');
+    if (side.exportName) return String(side.exportName);
     return side.name || side.slug || 'Custom';
   }
 
   function fltNote(spec) {
-    var missing = [];
-    if (!spec.src.sourceSpace) missing.push('source');
-    if (!spec.dst.sourceSpace) missing.push('destination');
-    if (!missing.length) return null;
+    if (spec.src.exportName && spec.dst.exportName) return null;
     return {
-      zh: 'InSpace / OutSpace 没有站内 .flspace 对应（' + missing.join(' / ')
-        + ' 端是自定义或未登记空间），需在 Baselight 里换成实际可用的 .flspace 名称；'
-        + 'GLSL 变换本身是完整的，可直接作为 function 类型使用。',
-      en: 'InSpace / OutSpace has no matching .flspace on this site (' + missing.join(' / ')
-        + ' side is a custom or unregistered colour space); replace it with an available .flspace name in Baselight. '
-        + 'The GLSL transform itself is complete and ready to use as Type = "function".'
+      zh: 'InSpace 或 OutSpace 使用了页面显示名称。请在 Baselight 中核对这两个名称。',
+      en: 'InSpace or OutSpace uses a display name. Check both names in Baselight.'
     };
   }
 
@@ -765,7 +757,7 @@
       matrix: s.matrix || null,
       tf: s.tf || 'linear',
       tfParams: s.tfParams || {},
-      sourceSpace: s.sourceSpace || '',
+      exportName: s.exportName || '',
       fileName: s.fileName || ''
     };
     return side;

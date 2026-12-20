@@ -6,24 +6,14 @@ type = "colour"
 layout = "cat-single"
 variant = "en"
 ref = "cat02"
-intro = "The CAT of CIECAM02 — and the step where saturated stimuli can produce negative cone responses."
+intro = "Chromatic adaptation matrix of CIECAM02: chromatic adaptation is performed in CAT02 sharpened space before converting to HPE space for non-linear luminance compression."
 sources = [
-  { title = "CIE 159:2004 — A colour appearance model for colour management systems: CIECAM02", url = "https://cie.co.at/publications/colour-appearance-model-colour-management-systems-ciecam02" }
+  { title = "CIE 15:2018 — Colorimetry, 4th edition (Annex D.1)", url = "https://cie.co.at/publications/colorimetry-4th-edition" },
+  { title = "CIE 159:2004 — A colour appearance model for colour management systems: CIECAM02", url = "https://cie.co.at/publications/colour-appearance-model-colour-management-systems-ciecam02" },
+  { title = "Brill, M. H., & Süsstrunk, S. (2008). Repairing gamut problems in CIECAM02: A progress report. Color Research & Application, 33(5), 424–426.", url = "https://doi.org/10.1002/col.20432" }
 ]
 +++
 
-## Where it sits in CIECAM02
+Inside full CIECAM02, stimuli mapped by `M_CAT02` are first scaled diagonally toward the internal equal-energy baseline (`X_wr = Y_wr = Z_wr = 100`) according to `D`, then converted via `M_HPE · M_CAT02⁻¹` to HPE space for power-law luminance compression; the `D65 → D50` matrix shown above extracts CAT02 as a standalone two-white chromatic adaptation.
 
-CIECAM02 runs in four steps: **transform into CAT02 space → scale each channel by D toward the model's internal equal-energy white (`X_wr = Y_wr = Z_wr = 100`) → convert into HPE space → apply non-linear luminance compression** (CIE 15:2018 Equations D.1, D.2, D.6, D.7 and D.18). Colour and luminance adaptation therefore happen in two different spaces.
-
-The D65 → D50 matrix on this page is CAT02 pulled out as a standalone chromatic adaptation with D50 as the target.
-
-## Negative responses
-
-The first row of M is 0.7328 / 0.4296 / −0.1624; the negative third entry lets R drop below zero for deep blues. A 470 nm monochromatic stimulus (Y = 100, XYZ = 214.73 / 100.00 / 1415.3) gives
-
-```
-R = −29.5    G = 27.3    B = 1393.8
-```
-
-Note that **a negative raw CAT02 response does not automatically mean the HPE response entering luminance compression is also negative** (for this 470 nm stimulus under D65 and L_A = 20, all three adapted HPE responses are positive). Only when an HPE response remains negative does CIECAM02 take CIE 15:2018 Equation D.18's sign-preserving branch (compress the absolute value, then restore the minus sign). Brill & Süsstrunk (2008) address part of the resulting gamut problems ([CAT02 Brill 2008](/en/cat/cat02-brill/)), while [CAT16](/en/cat/cat16/) merged both steps into a single space.
+Because the third entry of the first row is `−0.1624`, saturated short-wave stimuli can produce a negative `R` response — for example, a 470 nm monochromatic stimulus (`Y = 100`, `XYZ = 214.73 / 100.00 / 1415.30`) yields `R = −29.53, G = 27.30, B = 1393.81`. A negative raw CAT02 channel does not necessarily remain negative after conversion to HPE (under D65 and `L_A = 20 cd/m²`, all three HPE channels of that 470 nm stimulus are positive); CIECAM02 invokes its sign-preserving compression branch only when an HPE response itself is negative. For gamut degeneracies and inverse singularities near extreme blue-purple boundaries, see the partial patch [CAT02 Brill 2008](/en/cat/cat02-brill/) and the single-space redesign [CAT16](/en/cat/cat16/).

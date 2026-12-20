@@ -9,11 +9,12 @@
   var lang = data.lang || 'zh';
   var spaces = data.spaces.filter(function (s) { return s.curve && s.curve.length; });
 
-  /* HLG 的 OETF / OOTF 与表 5 注 5g 的黑位抬升统一取自 hlg-ootf.js；
+  /* HLG 的 OETF / OOTF 与表 5 Reference EOTF 栏的黑位偏移统一取自 hlg-ootf.js；
      模板保证它在这个脚本之前加载 */
   var OOTF = window.HlgOotf;
   if (!OOTF) console.error('[transfer] 缺少 hlg-ootf.js，HLG 曲线无法绘制');
 
+  var DisplayLevels = window.DisplayLevels;
   var COLORS = ['#1f77b4', '#d62728', '#2ca02c', '#9467bd', '#ff7f0e', '#17becf', '#8c564b', '#e377c2'];
 
   /* ---- 显示端 EOTF ---- */
@@ -26,19 +27,13 @@
     if (den <= 0) return 10000;
     return 10000 * Math.pow(num / den, 1 / PQ_M1);
   }
-  /* 中性轴 EOTF：γ 随峰值白变化（BT.2100 表 5 注 5f），L_B > 0 时先做注 5g 的 β 偏移 */
+  /* 中性轴 EOTF：γ 随峰值白变化（BT.2100 表 5 注 5f），L_B > 0 时先做表 5 Reference EOTF 栏的 β 偏移 */
   function hlgEotf(v, lw, lb) {
     return OOTF.eotf(v, lw, lb);
   }
   function srgbEotf(v, lw) {
     var r = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
     return lw * r;
-  }
-  function bt1886(v, lw, lb) {
-    var g = 2.4;
-    var a = Math.pow(Math.pow(lw, 1 / g) - Math.pow(lb, 1 / g), g);
-    var b = Math.pow(lb, 1 / g) / (Math.pow(lw, 1 / g) - Math.pow(lb, 1 / g));
-    return a * Math.pow(Math.max(v + b, 0), g);
   }
   function power(v, lw, g) { return lw * Math.pow(Math.max(v, 0), g); }
   function pqAt(v) { return pqEotf(v); }
@@ -53,7 +48,7 @@
 
   var TFS = [
     { id: 'srgb', zh: 'sRGB 分段', en: 'sRGB piecewise', need: { lw: true }, fn: function (v, p) { return srgbEotf(v, p.lw); } },
-    { id: 'bt1886', zh: 'BT.1886（γ 2.4）', en: 'BT.1886 (γ 2.4)', need: { lw: true, lb: true }, fn: function (v, p) { return bt1886(v, p.lw, p.lb); } },
+    { id: 'bt1886', zh: 'BT.1886（γ 2.4）', en: 'BT.1886 (γ 2.4)', need: { lw: true, lb: true }, fn: function (v, p) { return DisplayLevels.bt1886(v, p.lw, p.lb); } },
     { id: 'g18', zh: '纯幂函数 γ 1.8', en: 'Pure power γ 1.8', need: { lw: true }, fn: function (v, p) { return power(v, p.lw, 1.8); } },
     { id: 'g1961', zh: '纯幂函数 γ 1.961', en: 'Pure power γ 1.961', need: { lw: true }, fn: function (v, p) { return power(v, p.lw, 1.961); } },
     { id: 'g563', zh: '纯幂函数 γ 563/256', en: 'Pure power γ 563/256', need: { lw: true }, fn: function (v, p) { return power(v, p.lw, 563 / 256); } },
@@ -64,7 +59,7 @@
     { id: 'g26', zh: '纯幂函数 γ 2.6', en: 'Pure power γ 2.6', need: { lw: true }, fn: function (v, p) { return power(v, p.lw, 2.6); } },
     { id: 'g28', zh: '纯幂函数 γ 2.8', en: 'Pure power γ 2.8', need: { lw: true }, fn: function (v, p) { return power(v, p.lw, 2.8); } },
     { id: 'pq', zh: 'ST 2084（PQ，绝对亮度）', en: 'ST 2084 (PQ, absolute)', need: {}, fn: function (v) { return pqAt(v); } },
-    { id: 'hlg', zh: 'HLG（BT.2100 OOTF）', en: 'HLG (BT.2100 OOTF)', need: { lw: true, lb: true }, fn: function (v, p) { return hlgEotf(v, p.lw, p.lb); } },
+    { id: 'hlg', zh: 'HLG（BT.2100 EOTF）', en: 'HLG (BT.2100 EOTF)', need: { lw: true, lb: true }, fn: function (v, p) { return hlgEotf(v, p.lw, p.lb); } },
     { id: 'cinity', zh: 'CINITY Log', en: 'CINITY Log', need: { lw: true }, fn: function (v, p) { return cinityEotf(v, p.lw); } }
   ];
   var cinityCurve = data.cinityCurve || null;
@@ -93,7 +88,8 @@
   /* 参考显示态：HLG 用 BT.2100 的 1000 cd/m² 参考屏（γ = 1.2），
      其余曲线按 100 cd/m² 的 SDR 白。1000 与 hlg-ootf.js 的 REF_PEAK 同值。 */
   var tfParams = {};
-  TFS.forEach(function (t) { tfParams[t.id] = { lw: t.id === 'hlg' ? 1000 : 100, lb: 0 }; });
+  var defaults = {};
+  TFS.forEach(function (t) { defaults[t.id] = { lw: t.id === 'hlg' ? OOTF.REF_PEAK : 100, lb: 0 }; });
 
   var mode = 'encode';
   var DEF_SPACES = ['acescct', 'arri-logc4', 'arri-logc3', 'slog3'].filter(function (s) {
@@ -111,25 +107,101 @@
   var yMaxIn = root.querySelector('.c-tf-ymax');
   var yAxisSel = root.querySelector('.c-tf-yaxis');
   var params = root.querySelector('.c-tf-params');
+  var yMaxUnit = root.querySelector('.c-tf-ymax-unit');
+  var yMaxStatus = root.querySelector('.c-tf-ymax-status');
+  var english = lang === 'en';
+  var yBounds = {
+    abs: { min: 0, unit: 'cd/m²' },
+    log: { min: 0.02, unit: 'cd/m²' },
+    rel: { min: 0, unit: english ? 'ratio' : '比例' },
+    stops: { min: -1000, max: 1000, unit: 'stops' },
+    pq: { min: 0, max: 1023, unit: english ? 'code value' : '码值' }
+  };
+  var yTops = {};
+  var restoredErrors = {};
   var modeBtns = root.querySelectorAll('.c-tf-modes button');
 
   var QS = window.ToolState ? {
     mode: { type: 'string', values: ['encode', 'display'], default: 'encode' },
-    curves: { type: 'list', values: spaces.map(function (s) { return s.slug; }), default: DEF_SPACES, max: 8 },
-    tfs: { type: 'list', values: TFS.map(function (t) { return t.id; }), default: DEF_TFS, max: 8 },
+    curves: { type: 'list', values: spaces.map(function (s) { return s.slug; }), default: DEF_SPACES, max: 8, allowEmpty: true },
+    tfs: { type: 'list', values: TFS.map(function (t) { return t.id; }), default: DEF_TFS, max: 8, allowEmpty: true },
     y: { type: 'string', values: ['abs', 'log', 'rel', 'stops', 'pq'], default: 'abs' },
     ymax: { type: 'number', default: 0, min: 0 }
   } : null;
   if (QS) {
-    var q = window.ToolState.parse(QS, window.location.search);
-    mode = q.mode;
-    selSpaces = q.curves;
-    selTfs = q.tfs;
-    if (yAxisSel) yAxisSel.value = q.y;
-    if (yMaxIn && q.ymax > 0) yMaxIn.value = q.ymax;
+    Object.keys(yBounds).forEach(function (axis) {
+      QS['top.' + axis] = { type: 'number', default: null };
+    });
+    TFS.forEach(function (t) {
+      Object.keys(t.need).forEach(function (key) {
+        QS[t.id + '.' + key] = { type: 'number', default: defaults[t.id][key] };
+      });
+    });
+  }
+
+  function validateParams(t, q) {
+    if (!(q.lw >= 1 && q.lw <= 10000)) {
+      return { key: 'lw', range: english ? 'Peak white must be 1–10,000 cd/m².' : '峰值白须在 1–10,000 cd/m² 之间。' };
+    }
+    if (!t.need.lb || DisplayLevels.validLevels(t.id, q.lw, q.lb)) return null;
+    if (t.id === 'hlg') {
+      var max = OOTF.lbMaxForDisplay(q.lw);
+      return { key: 'lb', range: english
+        ? 'HLG black level must be 0–' + max + ' cd/m² (tool limit β ≤ 0.5).'
+        : 'HLG 黑位须在 0–' + max + ' cd/m² 之间（工具限制 β ≤ 0.5）。' };
+    }
+    return { key: 'lb', range: english
+      ? 'Black level must be at least 0 and below ' + q.lw + ' cd/m².'
+      : '黑位须大于等于 0 且低于 ' + q.lw + ' cd/m²。' };
+  }
+
+  function peakOf(t) { return t.need.lw ? tfParams[t.id].lw : 10000; }
+  function largestPeak(chosen) {
+    return chosen.reduce(function (peak, t) { return Math.max(peak, peakOf(t)); }, 100);
+  }
+  function selectedTfs() {
+    return TFS.filter(function (t) { return selTfs.indexOf(t.id) >= 0; });
+  }
+  function validTop(axis, value) {
+    var bounds = yBounds[axis];
+    if (!Number.isFinite(value) || value < bounds.min || value > (bounds.max ?? Infinity)) return false;
+    return bounds.min !== 0 || value > 0;
+  }
+
+  function resetFromUrl() {
+    var q = QS ? window.ToolState.parse(QS, window.location.search) : {};
+    mode = q.mode || 'encode';
+    selSpaces = q.curves || DEF_SPACES.slice();
+    selTfs = q.tfs || DEF_TFS.slice();
+    restoredErrors = {};
+    TFS.forEach(function (t) {
+      var candidate = { lw: q[t.id + '.lw'] ?? defaults[t.id].lw, lb: q[t.id + '.lb'] ?? defaults[t.id].lb };
+      var error = validateParams(t, candidate);
+      tfParams[t.id] = error ? { ...defaults[t.id] } : candidate;
+      if (error) restoredErrors[t.id] = error.range;
+    });
+    var axis = q.y || 'abs';
+    yAxisSel.value = axis;
+    yTops = {};
+    Object.keys(yBounds).forEach(function (key) {
+      var top = q['top.' + key];
+      if (validTop(key, top)) yTops[key] = top;
+    });
+    /* 旧链接的 ymax 用 cd/m²。恢复当时所选轴的实际显示范围。 */
+    if (!(axis in yTops) && q.ymax > 0) {
+      var peak = largestPeak(selectedTfs());
+      var legacy = axis === 'rel' ? q.ymax / peak : axis === 'stops' ? Math.log2(q.ymax / peak) : q.ymax;
+      if (axis === 'log') legacy = Math.max(legacy, 0.02);
+      if (axis === 'pq') legacy = Math.min(1023, 1023 * pqEncode(legacy));
+      if (validTop(axis, legacy)) yTops[axis] = legacy;
+    }
     Array.prototype.forEach.call(modeBtns, function (b) {
       b.classList.toggle('is-on', b.getAttribute('data-mode') === mode);
     });
+    syncYMax();
+    buildPicks();
+    buildParamPanel();
+    draw();
   }
 
   var W = 720, H = 420, M = { l: 60, r: 16, t: 14, b: 44 };
@@ -139,17 +211,27 @@
     for (var k in attrs) n.setAttribute(k, attrs[k]);
     return n;
   }
-  function num(input, def) { var v = parseFloat(input && input.value); return isFinite(v) ? v : def; }
+  function syncYMax() {
+    var axis = yAxisSel.value, bounds = yBounds[axis];
+    yMaxIn.min = bounds.min;
+    if (bounds.max === undefined) yMaxIn.removeAttribute('max');
+    else yMaxIn.max = bounds.max;
+    yMaxIn.value = yTops[axis] ?? '';
+    yMaxUnit.textContent = bounds.unit;
+    yMaxIn.removeAttribute('aria-invalid');
+    yMaxStatus.textContent = '';
+  }
 
   function persist() {
     if (!QS) return;
-    window.ToolState.write(QS, {
-      mode: mode,
-      curves: selSpaces,
-      tfs: selTfs,
-      y: yAxisSel ? yAxisSel.value : 'abs',
-      ymax: num(yMaxIn, 0)
+    var state = { mode: mode, curves: selSpaces, tfs: selTfs, y: yAxisSel.value };
+    Object.keys(yTops).forEach(function (axis) { state['top.' + axis] = yTops[axis]; });
+    TFS.forEach(function (t) {
+      Object.keys(t.need).forEach(function (key) {
+        state[t.id + '.' + key] = tfParams[t.id][key];
+      });
     });
+    window.ToolState.write(QS, state);
   }
 
   function buildPicks() {
@@ -249,7 +331,7 @@
     });
     ySteps.forEach(function (v) {
       var t = el('text', { x: M.l - 8, y: sy(v) + 4, 'text-anchor': 'end' });
-      t.textContent = String(Math.round(v * 100) / 100);
+      t.textContent = String(Number(v.toPrecision(3)));
       g.appendChild(t);
     });
     var xl = el('text', { x: M.l + plotW / 2, y: H - 6, 'text-anchor': 'middle' });
@@ -297,66 +379,72 @@
     });
   }
 
-  /* 图例文字：HLG 附带当前峰值白与系统伽马，让读者一眼看到所处 OOTF 状态 */
   function tfLabel(t) {
-    var name = lang === 'en' ? t.en : t.zh;
-    if (t.id !== 'hlg' || !OOTF) return name;
-    var q = tfParams.hlg;
-    return name + ' · ' + q.lw + ' cd/m², γ ' + OOTF.gamma(q.lw).toFixed(2);
+    var name = english ? t.en : t.zh;
+    var q = tfParams[t.id];
+    if (!t.need.lw) return name;
+    var label = name + ' · Lw ' + q.lw + ' cd/m²';
+    if (t.need.lb) label += ' · Lb ' + q.lb + ' cd/m²';
+    if (t.id === 'hlg') label += ' · γ ' + OOTF.gamma(q.lw).toFixed(2);
+    return label;
+  }
+
+  function ticks(lo, hi) {
+    var span = hi - lo;
+    var magnitude = Math.pow(10, Math.floor(Math.log10(span / 6)));
+    if (!magnitude) return [lo, hi];
+    var ratio = span / 6 / magnitude;
+    var step = (ratio <= 1 ? 1 : ratio <= 2 ? 2 : ratio <= 5 ? 5 : 10) * magnitude;
+    var first = Math.ceil(lo / step) * step;
+    var values = [];
+    for (var i = 0; i <= 8; i++) {
+      var value = first + i * step;
+      if (value > hi) break;
+      values.push(value);
+    }
+    return values.length > 1 ? values : [lo, hi];
   }
 
   function drawDisplay() {
     var f = frame();
-    var chosen = TFS.filter(function (t) { return selTfs.indexOf(t.id) >= 0; });
-
-    var mode = yAxisSel ? yAxisSel.value : 'abs';
-    function refOf(t) { return t.need.lw ? tfParams[t.id].lw : (t.ref || 10000); }
+    var chosen = selectedTfs();
+    var mode = yAxisSel.value, top = yTops[mode];
     function mapL(t, L) {
       if (mode === 'log') return Math.log10(Math.max(L, 1e-4));
-      if (mode === 'rel') return L / refOf(t);
-      if (mode === 'stops') return Math.log2(Math.max(L, 1e-6) / refOf(t));
+      if (mode === 'rel') return L / peakOf(t);
+      if (mode === 'stops') return L > 0 ? Math.log2(L / peakOf(t)) : lo - 12;
       if (mode === 'pq') return 1023 * pqEncode(L);
       return L;
     }
 
-    // 纵轴范围
-    /* 纵轴上限始终是绝对亮度（cd/m²），再按所选量化方式换算 */
-    var nitMax = num(yMaxIn, 0);
-    var lRef = 100;
-    chosen.forEach(function (t) { lRef = Math.max(lRef, refOf(t)); });
+    var lRef = largestPeak(chosen);
     var lo = 0, hi = 1;
     if (mode === 'abs') {
-      hi = nitMax > 0 ? nitMax : lRef;
+      hi = top ?? lRef;
     } else if (mode === 'log') {
-      /* 自动上限要覆盖最亮的曲线（PQ = 10000 cd/m²）；下限保护避免 hi <= lo 除零 */
-      var logTop = nitMax > 0 ? Math.max(nitMax, 0.02) : Math.max(1000, lRef);
-      hi = Math.log10(logTop); lo = Math.log10(0.01);
+      hi = Math.log10(top ?? Math.max(1000, lRef)); lo = Math.log10(0.01);
     } else if (mode === 'rel') {
-      hi = nitMax > 0 ? nitMax / lRef : 1; lo = 0;
+      hi = top ?? 1;
     } else if (mode === 'stops') {
-      hi = nitMax > 0 ? Math.log2(nitMax / lRef) : 0; lo = hi - 12;
+      hi = top ?? 0; lo = hi - 12;
     } else if (mode === 'pq') {
-      hi = nitMax > 0 ? 1023 * pqEncode(nitMax) : 1023; lo = 0;
+      hi = top ?? 1023;
     }
     function sx(v) { return M.l + v * f.plotW; }
-    function sy(v) { return M.t + (hi - v) / (hi - lo) * f.plotH; }
-
-    var xs = [], ys = [], i;
-    for (i = 0; i <= 10; i++) xs.push(i / 10);
-    if (mode === 'abs') { var st = hi <= 10 ? 2 : hi <= 100 ? 20 : hi <= 1000 ? 200 : 2000; for (i = lo; i <= hi + 1e-9; i += st) ys.push(i); }
-    else if (mode === 'log') { for (i = Math.ceil(lo); i <= hi + 1e-9; i += 1) ys.push(i); }
-    else if (mode === 'rel') {
-      var rs = hi > 2 ? (hi > 5 ? 1 : 0.5) : 0.2;
-      for (i = 0; i <= hi + 1e-9; i += rs) ys.push(Math.round(i * 100) / 100);
+    function sy(v) {
+      var relative = (hi - v) / (hi - lo);
+      /* Keep coordinates finite even when a curve is far outside the clipping window. */
+      return M.t + Math.max(-1e6, Math.min(1e6, relative)) * f.plotH;
     }
-    else if (mode === 'stops') { for (i = lo; i <= hi + 1e-9; i += 2) ys.push(Math.round(i)); }
-    else { var ps = hi / 8; for (i = 0; i <= hi + 1e-9; i += ps) ys.push(Math.round(i)); }
+
+    var xs = [], ys = ticks(lo, hi);
+    for (var i = 0; i <= 10; i++) xs.push(i / 10);
 
     var ylabel = {
       abs: lang === 'en' ? 'Luminance (cd/m²)' : '亮度（cd/m²）',
       log: lang === 'en' ? 'log₁₀ luminance' : 'log₁₀ 亮度',
       rel: lang === 'en' ? 'Relative to own peak' : '相对各自峰值',
-      stops: lang === 'en' ? 'Stops below own peak' : '峰值以下的档位',
+      stops: lang === 'en' ? 'Stops relative to own peak' : '相对各自峰值的档位',
       pq: lang === 'en' ? 'PQ code (0–1023)' : 'PQ 码值（0–1023）'
     }[mode];
     axes(sx, sy, 0, 1, lo, hi, xs, ys,
@@ -409,25 +497,44 @@
         if (q.lb > 0) txt += (lang === 'en' ? ' · black-level β = ' : ' · 黑位 β = ') + OOTF.beta(q.lw, q.lb).toFixed(3);
         note.textContent = txt;
       }
-      if (t.need.lw) {
-        var l = document.createElement('label');
-        l.appendChild(document.createTextNode(lang === 'en' ? 'peak white ' : '峰值白 '));
-        var i = document.createElement('input');
-        i.type = 'number'; i.min = 1; i.max = 10000; i.step = 10; i.value = tfParams[t.id].lw;
-        i.addEventListener('input', function () { var v = parseFloat(i.value); if (isFinite(v) && v > 0) { tfParams[t.id].lw = v; refresh(); draw(); } });
-        l.appendChild(i);
-        l.appendChild(document.createTextNode(' cd/m²'));
-        row.appendChild(l);
+      var controls = {};
+      Object.keys(t.need).forEach(function (key) {
+        var label = document.createElement('label');
+        var title = key === 'lw' ? (english ? 'peak white ' : '峰值白 ') : (english ? 'black level ' : '黑位 ');
+        label.appendChild(document.createTextNode(title));
+        var input = document.createElement('input');
+        input.type = 'number'; input.step = 'any'; input.min = key === 'lw' ? 1 : 0;
+        if (key === 'lw') input.max = 10000;
+        input.value = tfParams[t.id][key];
+        input.setAttribute('aria-describedby', 'c-tf-status-' + t.id);
+        input.addEventListener('input', update);
+        input.addEventListener('change', update);
+        controls[key] = input;
+        label.appendChild(input);
+        label.appendChild(document.createTextNode(' cd/m²'));
+        row.appendChild(label);
+      });
+      var status = document.createElement('span');
+      status.id = 'c-tf-status-' + t.id;
+      status.setAttribute('aria-live', 'polite');
+      if (restoredErrors[t.id]) {
+        status.textContent = (english ? 'Showing defaults. ' : '正在显示默认值。') + restoredErrors[t.id];
       }
-      if (t.need.lb) {
-        var l2 = document.createElement('label');
-        l2.appendChild(document.createTextNode(lang === 'en' ? 'black ' : '黑位 '));
-        var i2 = document.createElement('input');
-        i2.type = 'number'; i2.min = 0; i2.max = 10; i2.step = 0.01; i2.value = tfParams[t.id].lb;
-        i2.addEventListener('input', function () { var v = parseFloat(i2.value); if (isFinite(v) && v >= 0) { tfParams[t.id].lb = v; refresh(); draw(); } });
-        l2.appendChild(i2);
-        l2.appendChild(document.createTextNode(' cd/m²'));
-        row.appendChild(l2);
+      row.appendChild(status);
+      function update() {
+        var candidate = { lw: Number(controls.lw.value || NaN), lb: controls.lb ? Number(controls.lb.value || NaN) : 0 };
+        var error = validateParams(t, candidate);
+        Object.keys(controls).forEach(function (key) {
+          if (error && error.key === key) controls[key].setAttribute('aria-invalid', 'true');
+          else controls[key].removeAttribute('aria-invalid');
+        });
+        status.textContent = error ? (english ? 'Chart not updated. ' : '图表未更新。') + error.range : '';
+        if (error) return;
+        delete restoredErrors[t.id];
+        tfParams[t.id] = candidate;
+        refresh();
+        draw();
+        persist();
       }
       refresh();
       params.appendChild(row);
@@ -440,6 +547,10 @@
     params.style.display = enc ? 'none' : '';
     if (yMaxIn) { yMaxIn.disabled = enc; }
     if (yAxisSel) { yAxisSel.disabled = enc; }
+    var hint = root.querySelector('.c-tf-mode-hint');
+    if (hint) hint.textContent = enc
+      ? (english ? 'OETF: x is exposure relative to 18% grey; y is the normalised code value. The y-axis is fixed.' : 'OETF：横轴为相对 18% 灰的曝光档位，纵轴为归一化码值。纵轴固定。')
+      : (english ? 'EOTF: x is the code value; y follows the selected luminance scale.' : 'EOTF：横轴为码值，纵轴使用所选亮度标度。');
   }
 
   Array.prototype.forEach.call(modeBtns, function (b) {
@@ -451,27 +562,31 @@
     });
   });
   toggle.addEventListener('click', function () { picks.hidden = !picks.hidden; });
-  if (yMaxIn) yMaxIn.addEventListener('input', function () { draw(); persist(); });
-  if (yAxisSel) yAxisSel.addEventListener('change', function () { draw(); persist(); });
-
-  window.addEventListener('popstate', function () {
-    if (!QS) return;
-    var next = window.ToolState.parse(QS, window.location.search);
-    mode = next.mode;
-    selSpaces = next.curves;
-    selTfs = next.tfs;
-    if (yAxisSel) yAxisSel.value = next.y;
-    if (yMaxIn) yMaxIn.value = next.ymax > 0 ? next.ymax : '';
-    Array.prototype.forEach.call(modeBtns, function (b) {
-      b.classList.toggle('is-on', b.getAttribute('data-mode') === mode);
-    });
-    buildPicks();
-    buildParamPanel();
+  function updateYMax() {
+    var axis = yAxisSel.value;
+    var top = Number(yMaxIn.value);
+    if (yMaxIn.validity?.badInput || (yMaxIn.value !== '' && !validTop(axis, top))) {
+      yMaxIn.setAttribute('aria-invalid', 'true');
+      var bounds = yBounds[axis];
+      var range = bounds.max !== undefined ? bounds.min + '–' + bounds.max
+        : (bounds.min === 0 ? '> 0' : '≥ ' + bounds.min);
+      if (axis === 'pq') range = '> 0, ≤ 1023';
+      var allowed = range + ' ' + bounds.unit;
+      yMaxStatus.textContent = english ? 'Chart not updated. Allowed Y max ' + allowed + '.'
+        : '图表未更新。纵轴上限须为 ' + allowed + '。';
+      return;
+    }
+    if (yMaxIn.value === '') delete yTops[axis];
+    else yTops[axis] = top;
+    yMaxIn.removeAttribute('aria-invalid');
+    yMaxStatus.textContent = '';
     draw();
-  });
-
-  buildPicks();
-  buildParamPanel();
-  draw();
+    persist();
+  }
+  yMaxIn.addEventListener('input', updateYMax);
+  yMaxIn.addEventListener('change', updateYMax);
+  yAxisSel.addEventListener('change', function () { syncYMax(); draw(); persist(); });
+  window.addEventListener('popstate', resetFromUrl);
+  resetFromUrl();
   window.addEventListener('resize', draw);
 })();

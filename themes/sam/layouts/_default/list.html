@@ -13,6 +13,8 @@
                 {{.Title | markdownify}}
             </a>
         </li>
+        {{ else }}
+        <li>{{ if eq .Section "categories" }}暂无分类。{{ else }}暂无条目。{{ end }}</li>
         {{ end }}
     </ul>
 </nav>

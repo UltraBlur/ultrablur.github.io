@@ -22,7 +22,7 @@
 
         {{ if .Site.Params.mainMenu }}
         {{ range .Site.Params.mainMenu }}
-            <a href="{{.link}}" class="big-link">
+            <a href="{{.link}}" class="big-link"{{ with .description }} title="{{ . }}" aria-label="{{ $.Site.Title }} · {{ . }}"{{ end }}>
                 {{.text}}
             </a>
         {{ end }}

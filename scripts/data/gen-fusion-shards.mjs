@@ -27,7 +27,9 @@ const OUT = path.join(root, 'static/data/fusion');
 
 const checkMode = process.argv.includes('--check');
 
-const sourceBytes = fs.readFileSync(SRC);
+// 公开分支保留了相同的静态整表，也可以独立检查清单、维度和分片。
+const sourceBytes = fs.readFileSync(checkMode && !fs.existsSync(SRC)
+  ? path.join(root, 'static/data/davinci-fusion-single-node.json') : SRC);
 const sourceSha = crypto.createHash('sha256').update(sourceBytes).digest('hex');
 const version = sourceSha.slice(0, 16);
 const table = JSON.parse(sourceBytes.toString('utf8'));
@@ -53,9 +55,30 @@ const FAMILIES = {
 };
 
 const shards = Object.create(null);   // "family/key" -> 相对 URL
+const shapes = {};
 const files = new Map();              // 相对路径 -> 内容
 
+/* 同族分片的各层键与采样长度一致。由源表推导，供浏览器在合并前校验。 */
+function dimensions(node) {
+  if (Array.isArray(node)) {
+    if (!node.length || !node.every(Number.isFinite)) throw new Error('无效采样');
+    return [node.length];
+  }
+  const keys = Object.keys(node).sort();
+  if (!keys.length) throw new Error('空表');
+  const child = dimensions(node[keys[0]]);
+  for (const k of keys.slice(1)) {
+    if (JSON.stringify(dimensions(node[k])) !== JSON.stringify(child)) throw new Error('分片网格不一致');
+  }
+  return [keys, ...child];
+}
+
 function emit(family, key, payload) {
+  const shape = dimensions(key.split('|').reduce((node, k) => node[k], payload[family]));
+  if (shapes[family] && JSON.stringify(shapes[family]) !== JSON.stringify(shape)) {
+    throw new Error(family + ' 分片结构不一致');
+  }
+  shapes[family] = shape;
   const rel = `${family}/${key}.${version}.json`;
   files.set(rel, JSON.stringify(payload));
   shards[`${family}/${key}`] = `/data/fusion/${rel}`;
@@ -106,6 +129,7 @@ const manifest = {
     w203: presence('w203', (v) => (v && v['100'] && v['100']['9'] ? [''] : [])),
     dstPQOut: presence('dstPQOut', (v) => Object.keys((v && v['9']) || {}).map((d) => d)),
   },
+  shapes,
   shards,
 };
 
@@ -119,6 +143,10 @@ if (checkMode) {
     process.exit(1);
   }
   const cur = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  if (JSON.stringify(cur) !== JSON.stringify(manifest)) {
+    console.error('✗ 分片清单与源表不一致');
+    bad++;
+  }
   if (cur.source_sha256 !== sourceSha) {
     console.error(`✗ 分片与源表不同步：manifest ${String(cur.source_sha256).slice(0, 12)}… ≠ 源表 ${sourceSha.slice(0, 12)}…`);
     bad++;

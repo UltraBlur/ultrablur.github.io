@@ -1,5 +1,5 @@
 +++
-gamutNote = "F-Gamut C 的原色与 ITU-R BT.2020 一致。"
+gamutNote = "F-Log2 C 搭配 F-Gamut C。F-Gamut C 和 F-Log2 使用的 F-Gamut 都采用 D65 白点，三原色坐标各不相同。"
 title = "FUJIFILM F-Gamut C / F-Log2 C"
 date = 2026-11-06T10:00:00+08:00
 draft = false

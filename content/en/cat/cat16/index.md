@@ -6,25 +6,19 @@ type = "colour"
 layout = "cat-single"
 variant = "en"
 ref = "cat16"
-intro = "The CAT of CAM16, which completes colour and luminance adaptation in a single space."
+intro = "The CAT16 matrix is used in CAM16 (Li et al. 2017). CAM16 performs chromatic adaptation and then non-linear compression in the same response space. This page demonstrates the adaptation step. See [Basic problems](/en/cat/basis/) for the shared comparison conditions."
 sources = [
   { title = "Li, C., Li, Z., Wang, Z., Xu, Y., Luo, M. R., Cui, G., Melgosa, M., Brill, M. H., & Pointer, M. (2017). Comprehensive color solutions: CAM16, CAT16, and CAM16-UCS. Color Research & Application, 42(6), 703–718.", url = "https://doi.org/10.1002/col.22131" }
 ]
 +++
 
-## How it differs from CAT02
+Whereas CIECAM02 adapts chromaticity in CAT02 space before converting via `M_HPE · M_CAT02⁻¹` to HPE space for non-linear luminance compression, CAM16 performs adaptation followed by compression in the CAT16 response space (scaling toward `Y_w` internally; shown above as a standalone two-white chromatic adaptation).
 
-CAM16 completes colour and luminance adaptation in the **same space**, and CAT16 is the step that replaces CAT02 (Li et al. 2017). CIECAM02 does it in two: CAT02 for chromatic adaptation, then the HPE space for luminance adaptation. So CAT16 is not a tweak of CAT02 — it is that half of a different structure.
+CAT16 also eliminates negative responses to monochromatic stimuli:
 
-Inside CAM16 the target of this scale is the neutral response Y_w (the white point's Y in all three channels), so the D65 → D50 matrix on this page is again the pure-chromatic-adaptation form.
-
-## Negative responses
-
-Some saturated stimuli produce negative responses under CAT02 (see the CAT02 page). The same stimulus is positive under CAT16:
-
-| 470 nm monochromatic, Y = 100 | R | G | B |
+| 470 nm monochromatic (Y = 100) | R | G | B |
 | --- | --- | --- | --- |
-| CAT02 | −29.5 | 27.3 | 1393.8 |
-| CAT16 | 78.4 | 131.6 | 1353.4 |
+| CAT02 | −29.53 | 27.30 | 1393.81 |
+| CAT16 | 78.35 | 131.60 | 1353.41 |
 
-Scanning monochromatic stimuli from 380 nm to 780 nm at 1 nm steps (each normalised to Y = 100), 252 of them have at least one negative channel under CAT02; none do under CAT16.
+Evaluated across the CIE 1931 2° standard table (380–780 nm at 1 nm steps, 401 wavelengths), [CAT02](/en/cat/cat02/) produces at least one negative channel at 252 wavelengths (172 within 380–700 nm), whereas CAT16 remains positive across the entire spectrum.

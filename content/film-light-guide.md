@@ -5,45 +5,29 @@ draft = false
 showDate = false
 +++
 
-Film Light 是一款为胶片摄影设计的手持测光与拍摄记录工具。本页面同时提供中文和英文说明，供 App Store 技术支持参考。
+Film Light 可以帮您测量曝光，预览 LUT 效果，并将照片和拍摄参数按项目、胶卷整理。
 
-*Film Light is a handheld light-metering and shooting-log tool built for film photography. This page provides both Chinese and English documentation for App Store technical support purposes.*
+*Use Film Light to meter exposure, preview a LUT and organise photos and shooting settings by project and film roll.*
 
-如有问题，请通过 [gaohuyuchen@foxmail.com](mailto:gaohuyuchen@foxmail.com) 联系我们。
+## 第一次测光 / Your first reading {#description}
 
-*For questions, please contact us at [gaohuyuchen@foxmail.com](mailto:gaohuyuchen@foxmail.com).*
+1. 允许应用使用相机。按胶片的感光度设置 ISO，使用减光镜时选好 ND 档位。
+2. 查看当前测光模式。使用 Apple Log 点测光时，轻点要测量的区域。取样框会跟随您选择的位置。使用 HLG 时，应用自动采用全局测光，不显示点测光框。
+3. 读取光圈与快门组合。需要保留当前读数再重新构图时，请参阅[曝光锁定](#ae-lock)。
 
-> 本文档由 Claude（Anthropic 的 AI 助手）根据当前代码实现撰写，作为 App Store 上线前的过渡版本。更详细、更准确的正式版说明书将由开发者本人后续更新。
->
-> *This document was written by Claude (Anthropic's AI assistant) based on the current codebase, as an interim version for App Store submission. A more detailed and refined guide will be provided by the developer in a future update.*
+*Allow camera access, set the film speed and select the ND filter you are using. In Apple Log spot mode, tap the area you want to meter. HLG uses global metering without a spot marker. Read the aperture and shutter speed. To keep a reading while you reframe, see [Exposure lock](#ae-lock).*
 
----
+**相册中的 EV 点表**用于回看不同区域相对中灰的曝光差。设备须原生支持 Apple Log，照片也须有可用于测量的源文件。设备不支持时，已有记录仍可查看，不能新增或拖动测量点。
 
-## App Store 简介 / App Store Description {#description}
+*The album EV tool compares areas of a saved image with middle grey. It requires native Apple Log capture support and a compatible source image. On unsupported devices, existing points remain visible but cannot be added or moved.*
 
-Film Light，做你口袋里的专业数字测光表！适用于胶片摄影、影视灯光。
-
-基于场景参考(Scene-Referred)的专业摄影测光表 APP。基于 Apple Log 色彩管线，高效测光，精准预览。独创的拟物风拨盘测光 UI。内置经典胶片模拟 LUT，亦可自定义导入 .cube 文件。支持近 1 度精准点测、智能矩阵测光。便捷的曝光补偿、ND 滤镜计算。
-
-不止是测光表，更是你的摄影日志。内置相册功能，支持项目与胶卷管理；相册可查看 EV 点表、随时切换 LUT 预览，让每一次曝光决策都留有记录。
-
-**机型要求：**
-iPhone 15 Pro 及后续支持 Apple Log 的机型可获得完整体验。在不支持 Apple Log 的机型上，Film Light 将以 HLG 模式运行；由于该模式下的画面经过 Local Tone Mapping（LTM），任意移动取样点后的读数无法保证准确，因此自定义 EV 点表结果并不准确。
-
-*Film Light — a professional digital light meter in your pocket. Built for film photography and cinematography.*
-
-*A professional metering app based on Scene-Referred exposure. Built on Apple's Log color pipeline for fast, precise metering and preview. Features a signature skeuomorphic dial UI. Comes with classic film-emulation LUTs, plus support for importing your own .cube files. Offers near-1° spot metering and smart matrix metering, alongside quick exposure compensation and ND filter calculations.*
-
-*More than a light meter — it's your shooting log. Built-in Album with project and roll management; review EV point charts and switch LUT previews right from the Album, keeping a record of every exposure decision.*
-
-***Device Requirements:***
-*iPhone 15 Pro and later Apple Log–capable models get the full experience. On models without Apple Log, Film Light runs in HLG mode; because HLG frames go through local tone mapping (LTM), readings at arbitrarily moved sample points can't be guaranteed accurate, so custom EV point results are not reliable in this mode.*
+如需帮助，请联系 [gaohuyuchen@foxmail.com](mailto:gaohuyuchen@foxmail.com)。[隐私政策 / Privacy policy](/film-light-privacy/)
 
 ---
 
 ## 目录 / Contents
 
-- [App Store 简介 / App Store Description](#description)
+- [第一次测光 / Your first reading](#description)
 - [测光系统 / Metering](#metering)
 - [曝光参数：ISO・EV・ND / Exposure Controls](#exposure)
 - [两种界面风格 / Interface Styles](#style)
@@ -52,7 +36,7 @@ iPhone 15 Pro 及后续支持 Apple Log 的机型可获得完整体验。在不�
 - [LUT 滤镜预览 / LUT Preview](#lut)
 - [胶卷日志 Logbook / Film Roll Logbook](#logbook)
 - [相册 Album](#album)
-- [天气记录 / Weather Logging](#weather)
+- [拍摄地点 / Capture location](#weather)
 - [系统权限 / Permissions](#permissions)
 - [常见问题 / FAQ](#faq)
 
@@ -60,19 +44,19 @@ iPhone 15 Pro 及后续支持 Apple Log 的机型可获得完整体验。在不�
 
 ## 测光系统 / Metering {#metering}
 
-Film Light 提供四种测光方式，可在顶部控制栏切换：
+可用的测光方式取决于拍摄格式。请在顶部控制栏查看当前模式。
 
 - **点测光 (Spot)** — 取样范围较小，用于精确测量画面中某一小块区域的曝光值。点击预览画面即可设置测光点，测光点会常驻显示，直到您点击新的位置。
 - **局部测光 (Partial)** — 取样范围适中，兼顾主体与周边环境。
 - **平均测光 (Average)** — 对整个画面取样，给出整体曝光参考。
 - **智能测光 (Smart)** — 在 HLG（BT.2020）色彩空间下自动启用的全局测光模式，直接读取硬件曝光参数，不显示取样框。
 
-*Film Light offers four metering modes, switchable from the top control bar:*
+*Available modes depend on the capture format. Check the top control bar for the current mode.*
 
 - ***Spot*** *— a small sample area for precise metering of one part of the frame. Tap the preview to set the metering point; the marker stays on screen until you tap a new location.*
 - ***Partial*** *— a medium sample area balancing subject and surroundings.*
 - ***Average*** *— samples the entire frame for an overall exposure reference.*
-- ***Smart*** *— an automatic global mode used in HLG (BT.2020) color space, reading exposure directly from hardware without a sample overlay.*
+- ***Smart*** *— an automatic global mode used in HLG (BT.2020) colour space, reading exposure directly from hardware without a sample overlay.*
 
 > 提示：在 HLG 全局模式下，点测光不可用，画面上的测光点会自动清除。
 >
@@ -84,7 +68,7 @@ Film Light 提供四种测光方式，可在顶部控制栏切换：
 
 - **ISO**：12–12800，按 1/3 档步进调节。
 - **曝光补偿 (EV)**：-3.0 EV 至 +3.0 EV，按 1/3 档步进调节。
-- **ND 滤镜**：提供「清晰」及 ND0.3 至 ND2.4 共 8 档可选，用于模拟中灰密度镜的减光效果。
+- **ND 滤镜**：可选「清晰」（无减光）或 ND0.3 至 ND2.4 的 8 档减光量，用于模拟中灰密度镜的减光效果。
 
 以上三项均可通过顶部胶囊按钮或底部快捷键（可自定义左右两个快捷位）打开对应的调节面板。
 
@@ -116,21 +100,21 @@ Film Light 提供四种测光方式，可在顶部控制栏切换：
 
 ## 拍摄方式 / Shutter Controls {#shutter}
 
-支持三种快门触发方式，效果完全一致：
+可按设备支持情况选择以下快门操作。
 
 1. 点击屏幕上的快门按钮
 2. 使用 iPhone 侧键（Camera Control / Action Button，仅支持机型）
 3. 按下并释放任意音量键
 
-拍摄时会有触感反馈；若上一张照片仍在保存中，再次按下快门会给出提示性的轻触反馈，而不会丢帧或崩溃。
+按下快门时会有触感反馈。若出现忙碌提示，请等上一张照片保存完毕后再拍摄。
 
-*Three equivalent ways to trigger the shutter:*
+*Choose a shutter control supported by your device.*
 
 1. *Tap the on-screen shutter button*
 2. *Use the iPhone side control (Camera Control / Action Button, on supported models)*
 3. *Press and release either volume button*
 
-*Capture triggers haptic feedback. If the previous photo is still being saved, pressing the shutter again gives a distinct "busy" haptic instead of silently failing or dropping the frame.*
+*If you feel the busy vibration, wait for the previous photo to finish saving before taking another.*
 
 ---
 
@@ -148,7 +132,7 @@ Film Light 提供四种测光方式，可在顶部控制栏切换：
 
 ***Linear style**: a dedicated AE-L button sits beside the shutter area — tap to lock the current metering value, tap again to release. While locked, the button highlights with a red "HOLD" label. Lock and EV compensation are independent: locking only freezes the base metering reading, and you can still adjust EV compensation while locked.*
 
-***Dial style**: tap the "M" icon at the center of the shutter-speed dial to enter manual exposure mode — the current exposure reading becomes a fixed target, and rotating either the aperture or shutter dial adjusts exposure directly instead of following the scene automatically. Tap "M" again to exit and return to automatic metering.*
+***Dial style**: tap the "M" icon at the centre of the shutter-speed dial to enter manual exposure mode — the current exposure reading becomes a fixed target, and rotating either the aperture or shutter dial adjusts exposure directly instead of following the scene automatically. Tap "M" again to exit and return to automatic metering.*
 
 *Note: Dial style's "M" manual mode and Linear style's AE-L are two independent mechanisms, and the locked state is not shared between the two interface styles — switching from Linear to Dial style automatically releases a Linear-style lock.*
 
@@ -156,7 +140,7 @@ Film Light 提供四种测光方式，可在顶部控制栏切换：
 
 ## LUT 滤镜预览 / LUT Preview {#lut}
 
-LUT（Look-Up Table）是应用在实时预览画面上的色彩风格滤镜，用于模拟不同胶片或调色风格的观感。**LUT 只影响您在取景时看到的画面效果，不会改变保存下来的原始影像文件**——原图始终以未经风格化处理的状态保存，方便您后期使用任意软件重新调色。
+LUT（查找表）可以模拟不同胶片和调色风格。切换 LUT 会改变预览和导出图像的外观，保存在应用内的原始影像保持不变。
 
 内置预设：
 
@@ -171,7 +155,7 @@ LUT（Look-Up Table）是应用在实时预览画面上的色彩风格滤镜，�
 
 **导入自定义 LUT**：支持标准 `.cube` 格式文件。在 LUT 面板中选择导入，系统会将文件复制到应用内部存储；如果文件名重复，会自动添加序号加以区分。导入的 LUT 可以删除，内置预设不可删除。
 
-*LUT (Look-Up Table) is a color-style filter applied to the live preview, simulating the look of different film stocks or color grades. **LUTs only affect what you see while framing a shot — they never alter the saved original image file**, which is always stored ungraded so you can color it yourself afterward in any software.*
+*A look-up table (LUT) changes the appearance of the preview and the rendered export. The original image in the app stays unchanged.*
 
 *Built-in presets: **PORTRA 400** (enabled by default), **VELVIA 100**, **STD 709**, **EL ZONE**, **B&W HC**, and **B&W Neg**.*
 
@@ -210,80 +194,82 @@ Logbook 模拟了实体胶卷的拍摄记录习惯，帮助您追踪每一卷胶
 
 ## 相册 Album {#album}
 
-拍摄的照片保存在应用的私有存储空间中，而不是直接写入系统照片库——这样才能同时保存原始影像和完整的拍摄参数记录。
+**查看拍摄参数**　照片和参数一起保存在应用内。打开照片详情可查看拍摄时间、光圈、快门、ISO、ND 档位、色彩空间、LUT 和已记录的拍摄地点。
 
-**删除与恢复**：删除照片会先移入应用内部的回收站，30 天后自动清空。删除后会出现「撤销」提示，可立即恢复刚删除的照片。
+**检查相对曝光**　在支持 EV 点表的照片上轻点取样。正值表示该处比中灰亮，负值表示比中灰暗。读数以档为单位。相对曝光差不能单独确定场景的绝对 EV100。
 
-**导出到系统相册**：在相册中选择照片后可导出到 iPhone 系统照片库，导出的是按当前 LUT 渲染后的图像。
+**导出到系统相册**　选中照片后导出。导出副本会应用当前 LUT，原始影像仍保存在 Film Light 内。
 
-**详情页信息**：每张照片的详情页可查看光圈、快门、ISO、ND 挡位、色彩空间、拍摄时间、地理位置（如授权）、天气记录，以及所用 LUT 预设名称。
+**删除与恢复**　删除后可立即选择“撤销”。提示消失后，打开应用相册的“回收站”，找到照片并选择“恢复”。照片保留 {{< retention-days >}} 天。到期清除、提前永久删除或清空回收站后，无法再从应用内恢复。
 
-**相对 EV 点表**：详情页还提供一个基于原图重新估算相对曝光值的小工具——点击照片上的不同区域，即可得到各区域相对于整体曝光的差值，用于回顾拍摄时的光比判断。此功能仅做估算参考，不会改变已保存的影像。
+*Open photo details to see capture time, aperture, shutter speed, ISO, ND setting, colour space, LUT and any recorded location.*
 
-*Photos are stored in the app's private storage rather than written directly to the system Photo Library — this is what allows both the original image and its full shooting metadata to be preserved together.*
+*On a compatible photo, tap to compare a point with middle grey. Positive values are brighter and negative values darker, in stops. Relative readings alone cannot establish absolute scene EV100.*
 
-***Delete & undo**: deleting a photo first moves it to an in-app trash, which is emptied automatically after 30 days. An "Undo" prompt appears immediately after deleting, letting you restore the photo right away.*
+*Exporting to Photos renders a copy with the selected LUT. Film Light retains the original.*
 
-***Export to Photos**: select photos in the Album to export them to the iPhone Photo Library, rendered with whichever LUT was active.*
-
-***Detail view**: each photo's detail page shows aperture, shutter speed, ISO, ND stop, color space, capture time, location (if authorized), weather log, and the LUT preset used.*
-
-***Relative EV chart**: the detail view also includes a tool for re-estimating relative exposure values from the saved original image — tap different areas of the photo to see how their exposure compares to the overall reading, useful for reviewing lighting ratios after the fact. This is an estimate for reference only and never modifies the saved image.*
+*Tap Undo immediately after deleting a photo, or open Trash in the album and choose Restore within {{< retention-days >}} days. Once a photo expires and is purged, or you permanently delete it or empty Trash, the app cannot restore it.*
 
 ---
 
-## 天气记录 / Weather Logging {#weather}
+## 拍摄地点 / Capture location {#weather}
 
-在授权定位权限的前提下，拍摄时应用会根据当前位置自动查询并记录天气信息，包括天气状况、温度、体感温度、湿度、气压、能见度、云覆盖率、紫外线指数以及昼夜状态。整个查询过程限时进行，若超时不会拖慢或阻止拍摄保存，仅会在记录中标注获取失败。
+允许定位后，应用会在能取得位置时把拍摄地点存入照片详情。您可以关闭定位，继续测光和拍摄。当前版本已移除天气记录功能。
 
-*With location permission granted, the app automatically looks up and logs weather at the time of capture — condition, temperature, feels-like temperature, humidity, pressure, visibility, cloud cover, UV index, and day/night state. The lookup is time-boxed: if it times out, it never delays or blocks saving the photo, and the log simply notes the lookup failed.*
+*With location access, Film Light saves the capture location in the photo details when available. You can still meter and shoot without location access. Weather logging has been removed.*
 
 ---
 
 ## 系统权限 / Permissions {#permissions}
 
-| 权限 / Permission | 用途 / Purpose |
+| 权限 / Permission | 关闭后会怎样 / If access is denied |
 |---|---|
-| 相机 Camera | 实时取景与拍摄照片 / Live preview and photo capture |
-| 照片 Photo Library | 仅用于将编辑后的照片导出到您的系统相册（添加权限，不读取您相册中的其他内容） / Only used to export edited photos to your system Photo Library (add-only access — the app never reads your existing photos) |
-| 定位 Location | 记录拍摄地点，并用于自动获取天气信息 / Records the shooting location and enables automatic weather lookup |
-
-以上权限均为可选：拒绝授权不会导致应用无法使用，仅对应功能会不可用（例如未授权定位则不会记录位置与天气）。
-
-*All permissions above are optional: declining does not prevent the app from working — only the corresponding feature becomes unavailable (e.g. without location access, location and weather are simply not logged).*
+| 相机 Camera | 无法实时取景、测光或拍摄。 / Live preview, metering and capture are unavailable. |
+| 照片 Photos | 无法向系统照片库添加副本。已保存在应用内的照片不受影响。 / You cannot add copies to Photos. Images in the app are unaffected. |
+| 定位 Location | 新照片不记录拍摄地点。 / New captures have no location record. |
 
 ---
 
 ## 常见问题 / FAQ {#faq}
 
-**Q: 删除的照片能找回吗？**
-A: 可以。删除后 30 天内的照片都在应用内部的回收站中，删除后立即弹出的「撤销」提示可以马上恢复；30 天后会被永久清除。
+**删除的照片能找回吗？**
 
-**Q: LUT 会不会影响我拍出来的照片？**
-A: 不会。LUT 只是取景时的实时预览效果，保存的原始文件始终不经风格化处理。
+请打开[相册中的回收站](#album)，查看照片是否仍可恢复。
 
-**Q: 仪表盘样式下怎么锁定曝光？**
-A: 点击快门拨盘中心的 "M" 图标进入手动曝光模式，此时转动拨盘即可直接调整曝光，不再自动跟随场景。这与线性样式的 AE-L 按钮是两套独立机制，从线性样式切换过来的锁定不会保留。
+**LUT 会不会影响我拍出来的照片？**
 
-**Q: 不授权定位权限会怎样？**
-A: 应用仍可正常测光和拍摄，只是不会记录拍摄地点，也无法自动获取天气信息。
+应用内的原始影像不变。导出到系统相册的副本会应用所选 LUT。
 
-**Q: 支持哪种格式的自定义 LUT？**
-A: 支持标准 `.cube` 格式文件。
+**仪表盘样式下怎么锁定曝光？**
+
+点击快门拨盘中心的 "M" 图标进入手动曝光模式，此时转动拨盘即可直接调整曝光，不再自动跟随场景。这与线性样式的 AE-L 按钮是两套独立机制，从线性样式切换过来的锁定不会保留。
+
+**不授权定位权限会怎样？**
+
+应用仍可正常测光和拍摄，只是不会记录拍摄地点。
+
+**支持哪种格式的自定义 LUT？**
+
+支持标准 `.cube` 格式文件。
 
 ---
 
-*Q: Can I recover a deleted photo?*
-*A: Yes. Deleted photos stay in an in-app trash for 30 days. The "Undo" prompt that appears right after deletion restores it immediately; after 30 days it's permanently erased.*
+*Can I recover a deleted photo?*
 
-*Q: Does the LUT affect the photo I actually capture?*
-*A: No. The LUT is a live preview effect only — the saved original file is always stored ungraded.*
+*Open [Trash in the album](#album) to see whether the photo can still be restored.*
 
-*Q: How do I lock exposure in Dial style?*
-*A: Tap the "M" icon at the center of the shutter dial to enter manual exposure mode — rotating the dials then adjusts exposure directly instead of following the scene. This is a separate mechanism from Linear style's AE-L button, and a lock carried over from Linear style is not preserved.*
+*Does the LUT affect the photo I actually capture?*
 
-*Q: What happens if I don't grant location access?*
-*A: Metering and capture work normally — the app just won't log the shooting location or fetch weather automatically.*
+*The original stays unchanged. A copy exported to Photos includes the selected LUT.*
 
-*Q: What custom LUT format is supported?*
-*A: Standard `.cube` files.*
+*How do I lock exposure in Dial style?*
+
+*Tap the "M" icon at the centre of the shutter dial to enter manual exposure mode — rotating the dials then adjusts exposure directly instead of following the scene. This is a separate mechanism from Linear style's AE-L button, and a lock carried over from Linear style is not preserved.*
+
+*What happens if I don't grant location access?*
+
+*Metering and capture work normally — the app just won't log the shooting location.*
+
+*What custom LUT format is supported?*
+
+*Standard `.cube` files.*

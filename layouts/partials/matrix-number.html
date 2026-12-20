@@ -1,0 +1,1 @@
+{{ $v := float . }}{{ printf "%14.12f" (cond (lt (math.Abs $v) 0.0000000000005) 0.0 $v) }}

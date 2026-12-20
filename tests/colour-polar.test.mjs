@@ -35,6 +35,16 @@ ok(cie[1] > 0.05 && cie[1] < 0.16, 'CIECAM02 算例：M = 0.11 ± 0.05', 'got ' 
    （a、b 都在 1e-3 量级），色相角对白点常数很敏感，所以只做区间约束 */
 ok(cie[2] > 205 && cie[2] < 230, 'CIECAM02 算例：h 落在蓝区 213–219 附近', 'got ' + cie[2]);
 
+// Moroney et al. (CIC 2002), Dim. Match all parameters explicitly when comparing libraries.
+const dim = { la: 20, yb: 20, F: 0.9, c: 0.59, Nc: 0.95 };
+const dimXyz = [30, 20, 10];
+const dimJmh = P.camForward(dimXyz, dim);
+const dimColour = P.camForward(dimXyz, { ...dim, Nc: 0.9 });
+close(dimJmh[0], dimColour[0], 1e-12, 'CIECAM02 Dim：Nc 差异不改变 J');
+close(dimJmh[1] / dimColour[1], (0.95 / 0.9) ** 0.9, 1e-12, 'CIECAM02 Dim：M 随 Nc^0.9 缩放');
+const dimBack = P.camFromJMh(...dimJmh, dim);
+dimXyz.forEach((v, i) => close(dimBack[i], v, 1e-8, 'CIECAM02 Dim：同一观察条件下往返 XYZ[' + i + ']'));
+
 /* ---------- 2. 解析逆变换与正向互逆 ---------- */
 const back = P.camFromJMh(cie[0], cie[1], cie[2], CIE_O);
 for (let i = 0; i < 3; i++) {

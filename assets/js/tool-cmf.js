@@ -544,7 +544,7 @@
     var thead = document.createElement('thead');
     var hr = document.createElement('tr');
     var th0 = document.createElement('th');
-    th0.textContent = t('显示基材 B \\ 评估观察者', 'Display B \\ Observer');
+    th0.textContent = t('显示器 B \\ 评估观察者', 'Display B \\ Observer');
     hr.appendChild(th0);
     SETS.forEach(function (s) {
       var th = document.createElement('th');
@@ -1532,7 +1532,7 @@
       t('白点校准与 UCS / sRGB 口径：D65 目标在非 1931 标定观察者下采用真实 CIE D65 光谱积分白点；Jzazbz / Oklab / IPT / sUCS 等固定 D65 空间及 sRGB 预览均先经 Bradford CAT 将评估观察者的真实 D65 对齐至 CIE 1931 D65，单屏多 CMF 面板统一按等亮度 Y = 1 比较纯色度偏移。',
         'Calibration & UCS / sRGB convention: D65 targets under non-1931 calibration observers use the integrated CIE D65 illuminant spectrum; fixed-D65 spaces (Jzazbz, Oklab, IPT, sUCS) and sRGB previews adapt the evaluating observer’s D65 to CIE 1931 D65 via Bradford CAT; the single-display multi-CMF panel uses iso-luminance (Y = 1) throughout.'),
       t('理论边界：本站 6 套公开标准 CMF 反映不同视场（2° / 10°）与标准体系间的校准分歧，不等同于 Asano (2016) 意义下真实人群的个体离散分布；在非 1931 XYZ 上应用 Bradford CAT 与 CIEDE2000 属小色差工程近似；显示光谱按三通道线性加性建模（不含 WOLED/RGBW 动态混白），色域内 215 点散点覆盖 sRGB 色域。',
-        'Scope & model boundaries: the six public standard CMFs represent cross-standard / field-size (2° vs 10°) divergence rather than a population individual-observer distribution (Asano 2016); Bradford CAT and CIEDE2000 on non-1931 XYZ are small-difference engineering approximations; display synthesis assumes 3-channel linear additivity (no RGBW dynamic white mixing), and the 215-point scatter samples the sRGB gamut.')
+        'Scope & model boundaries: the six public CMF datasets represent cross-standard / field-size (2° vs 10°) divergence rather than a population individual-observer distribution (Asano 2016); Bradford CAT and CIEDE2000 on non-1931 XYZ are small-difference engineering approximations; display synthesis assumes 3-channel linear additivity (no RGBW dynamic white mixing), and the 215-point scatter samples the sRGB gamut.')
     ];
     DISPS.forEach(function (d) {
       if (d.kind === 'measured') {

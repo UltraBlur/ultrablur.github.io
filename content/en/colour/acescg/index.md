@@ -10,3 +10,5 @@ sources = [
 ]
 intro = "AP1 primaries, linear encoding; a floating-point working space for CGI rendering and compositing."
 +++
+
+Linear input 0.18 remains 0.18 in ACEScg. Floating-point values above 1 can also be represented.

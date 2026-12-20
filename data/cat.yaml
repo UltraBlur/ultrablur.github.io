@@ -7,19 +7,19 @@
   zh: XYZ Scaling
   en: XYZ Scaling
   year: "—"
-  zhNote: 基准反例：直接在 XYZ 上按白点比值缩放，不做锥体转换
-  enNote: "Baseline counterexample: scale XYZ directly by the white-point ratios, with no cone transform"
-  zhUse: 对照基准 · 说明锥体空间为什么必要
-  enUse: Baseline · why a cone space is needed
+  zhNote: 对照基准：直接在 XYZ 上按白点比值对角缩放，不进入锥体空间
+  enNote: "Baseline: scale XYZ directly by the white-point ratios without entering a cone space"
+  zhUse: 对照基线
+  enUse: Baseline control
   status: done
 
 - slug: von-kries
   zh: von Kries
   en: von Kries
   year: 1902
-  zhNote: 系数律本身：锥体响应逐通道缩放。这里用 HPE 锥体空间
-  enNote: The coefficient law itself — per-channel scaling of cone responses, here in Hunt–Pointer–Estevez space
-  zhUse: CIE 109-1994 的锥体空间
+  zhNote: von Kries 系数律在 HPE 生理近似锥体空间上的对角缩放实现
+  enNote: Diagonal scaling of cone responses in Hunt–Pointer–Estevez space
+  zhUse: CIE 109-1994 锥体空间
   enUse: Cone space of CIE 109-1994
   status: done
 
@@ -27,18 +27,18 @@
   zh: Bradford
   en: Bradford
   year: 1985
-  zhNote: 锐化锥体空间；出自 Lam 1985 论文，ICC 规范推荐用它的线性版本做 PCS 白点适应
-  enNote: Sharpened cone space from Lam's 1985 thesis; ICC recommends its linearised form for PCS adaptation
-  zhUse: ICC PCS 推荐白点适应
-  enUse: Recommended ICC PCS adaptation
+  zhNote: Lam (1985) 锐化锥体变换的线性化矩阵，ICC.1:2010 推荐用于 PCS 白点适应
+  enNote: Linearised sharpened cone matrix from Lam (1985), recommended by ICC.1:2010 for PCS adaptation
+  zhUse: ICC PCS 白点适应
+  enUse: ICC PCS adaptation
   status: done
 
 - slug: sharp
   zh: Sharp
   en: Sharp
   year: 2000
-  zhNote: 按视觉对应色实验拟合出的光谱锐化矩阵；等效响应不是实测相机或人眼锥体
-  enNote: Spectral-sharpening matrix fitted to visual corresponding-colour data; its effective responses are not measured camera or cone curves
+  zhNote: Finlayson & Süsstrunk (2000) 在对应色实验数据上拟合的光谱锐化矩阵
+  enNote: Spectral-sharpening matrix fitted to visual corresponding-colour data by Finlayson & Süsstrunk (2000)
   zhUse: 对应色预测 · 光谱锐化
   enUse: Corresponding-colour prediction · spectral sharpening
   status: done
@@ -47,9 +47,9 @@
   zh: CMCCAT2000
   en: CMCCAT2000
   year: 2002
-  zhNote: 英国色彩测量委员会（CMC）提出的 CAT；完整公式额外带亮度因子 a
-  enNote: CAT from the Colour Measurement Committee (CMC); the full model adds a luminance factor a
-  zhUse: 对应色预测 · CMC 委员会推荐
+  zhNote: 英国色彩测量委员会（CMC）推荐的线性可逆 CAT，完整式含双场亮度因子 a
+  enNote: Linear reversible CAT recommended by the CMC; the full model includes a luminance factor a
+  zhUse: 对应色预测 · CMC 推荐
   enUse: Corresponding-colour prediction · CMC recommendation
   status: done
 
@@ -57,8 +57,8 @@
   zh: CAT02
   en: CAT02
   year: 2004
-  zhNote: CIECAM02 的 CAT；D 因子按环绕条件 F 折算，470 nm 处 ρ 出现负响应
-  enNote: The CAT of CIECAM02; D is scaled by the surround factor F, and ρ goes negative at 470 nm
+  zhNote: CIECAM02 的色适应矩阵；470 nm 附近长波通道 ρ 存在明显负瓣
+  enNote: Chromatic adaptation matrix of CIECAM02; channel ρ goes negative around 470 nm
   zhUse: CIECAM02 · CAM02-UCS
   enUse: CIECAM02 · CAM02-UCS
   status: done
@@ -67,38 +67,38 @@
   zh: CAT02 Brill 2008
   en: CAT02 Brill 2008
   year: 2008
-  zhNote: Brill & Süsstrunk 的修正：把 CAT02 第三行换成 [0, 0, 1]，修色域问题
-  enNote: "The Brill & Süsstrunk repair: replace CAT02's third row with [0, 0, 1] to fix gamut problems"
-  zhUse: CIECAM02 的色域修补 · 负响应讨论
-  enUse: CIECAM02 gamut repair · negative-response discussion
+  zhNote: Brill & Süsstrunk (2008) 局部修补：将 CAT02 第三行改为 [0, 0, 1] 以缓解紫线交叉
+  enNote: "Brill & Süsstrunk (2008) patch: replace CAT02's third row with [0, 0, 1] to ease purple-line gamut issues"
+  zhUse: CIECAM02 局部修补
+  enUse: CIECAM02 gamut patch
   status: done
 
 - slug: bianco-schettini
   zh: Bianco–Schettini
   en: Bianco–Schettini
   year: 2010
-  zhNote: 数值优化得到的锐化锥体；论文给了两组解
-  enNote: A sharpened cone space found by numerical optimisation; the paper gives two solutions
-  zhUse: 相机色彩校正
-  enUse: Camera colour correction
+  zhNote: Bianco & Schettini (2010) 数值优化得到的无约束锐化锥体矩阵
+  enNote: Unconstrained sharpened cone matrix found by numerical optimisation (Bianco & Schettini 2010)
+  zhUse: 对应色预测 · 相机校正
+  enUse: Corresponding-colour prediction · camera correction
   status: done
 
 - slug: bianco-pc
   zh: Bianco PC 2010
   en: Bianco PC 2010
   year: 2010
-  zhNote: 正约束解：显著压制负瓣，代价是拟合自由度
-  enNote: The positive-constrained solution — negative lobes largely suppressed, at the cost of some fitting freedom
-  zhUse: 负瓣敏感的场景 · 与无约束解对照
-  enUse: Where negative lobes matter · contrast with the unconstrained solution
+  zhNote: Bianco & Schettini (2010) 附加光谱非负惩罚的正约束解，压平可见负瓣
+  enNote: Positive-constrained solution from Bianco & Schettini (2010) suppressing visible negative lobes
+  zhUse: 抑制负响应场景
+  enUse: Negative-lobe-sensitive pipelines
   status: done
 
 - slug: cat16
   zh: CAT16
   en: CAT16
   year: 2017
-  zhNote: CAM16 的 CAT；色适应与亮度适应在同一个空间完成
-  enNote: The CAT of CAM16, completing colour and luminance adaptation in one space
+  zhNote: CAM16 的色适应矩阵；单空间完成色适应与亮度压缩，单色光全波段无负响应
+  enNote: Chromatic adaptation matrix of CAM16; single-space adaptation with non-negative spectral responses
   zhUse: CAM16 · CAM16-UCS
   enUse: CAM16 · CAM16-UCS
   status: done

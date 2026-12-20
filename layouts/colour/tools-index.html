@@ -9,55 +9,67 @@
 {{/* 色域数量取自实际入表的空间，施工中条目在正式环境不计入 */}}
 {{ $gamutCount := len (partial "tool-spaces.html" (dict "scope" "all")).spaces }}
 {{ $sm := transform.Unmarshal (os.ReadFile "static/smpte/data/meta.json") }}
-{{/* CMF 观察者数与显示基材数取自数据文件，描述里的数字由这两行算出来 */}}
+{{/* CMF 观察者数与显示器光谱数取自数据文件，描述里的数字由这两行算出来 */}}
+{{ $pointerCount := len hugo.Data.pointerGamut.lch }}
+{{ $munsellCount := lang.FormatNumber 0 (int hugo.Data.munsellRenotation.count) }}
 {{ $cmfSets := 0 }}
 {{ $cmfDisps := 0 }}
 {{ with hugo.Data.cmf }}{{ $cmfSets = len .sets }}{{ end }}
+{{ if and hugo.IsServer (os.FileExists "assets/js/local/apple-cmf.js") }}{{ $cmfSets = add $cmfSets 1 }}{{ end }}
 {{ with hugo.Data.displaySpds }}{{ $cmfDisps = len .displays }}{{ end }}
-{{/* 标题一律取页面自己的 .Title；这里只维护说明、能力标签，按 slug 挂上去。
-     页面不存在（未建、draft、内部页不在公开分支）就不渲染条目，避免死链。
-     所以新增工具时：写好页面，再往下面两个 slice 里加一行即可。
-     注意 scripts/verify/sync_check.mjs 会扫描 .c-tools-desc：容器内必须是纯文本，
-     且文案里的数字（坐标数、叠加层数、平面数、纵轴数、色域数、SMPTE 统计）由断言校验。 */}}
+{{/* 标题取页面的 .Title。卡片只介绍用途，数值放在折叠的参数表中，由 sync_check.mjs 核对。
+     页面不存在时，不显示卡片和对应参数。 */}}
 {{ $tools := slice
   (dict "slug" "gamut-volume"
-    "zhd" "在 16 种坐标下交互观察显示空间三维色体积，叠加 Pointer's Gamut（576 边界格点）、Munsell 2734 与光谱轨迹三种叠加层，支持参考色域线框与自定义多基色。"
-    "end" "Explore 3D display gamut volumes across 16 coordinate systems with three overlays — Pointer's Gamut (576 boundary points), Munsell 2734, and the spectral locus — plus wireframe comparison and custom primaries."
-    "zhtags" (slice "3D WebGL" "CAM16 / JMh / ZCAM" "自定义多基色")
-    "entags" (slice "3D WebGL" "CAM16 / JMh / ZCAM" "Custom primaries"))
+    "zhd" "旋转三维图，观察色域边界如何随亮度变化。"
+    "end" "Rotate the 3D view to see how gamut boundaries change with luminance."
+    "zhtags" (slice "自定义多基色" "Pointer / Munsell")
+    "entags" (slice "Custom multi-primary" "Pointer / Munsell")
+    "zhSpec" (printf "16 种坐标，三种叠加层。可叠加 Pointer 的 %d 个边界格点、Munsell 的 %s 个色样和光谱轨迹。" $pointerCount $munsellCount)
+    "enSpec" (printf "16 coordinate systems and three overlays, including %d Pointer boundary points, %s Munsell samples and the spectral locus." $pointerCount $munsellCount))
   (dict "slug" "compare"
-    "zhd" (printf "从全部 %d 个色域中任选两个（或自定义原色与白点），在 CIE 1931 xy 与 CIE 1976 u′v′ 色度图上叠画多边形，实时计算交集占比与 Pointer's Gamut 覆盖率。" $gamutCount)
-    "end" (printf "Compare any two of the %d gamuts (or custom primaries and white point) on the CIE 1931 xy and CIE 1976 u′v′ diagrams, with live overlap share and Pointer's Gamut coverage." $gamutCount)
-    "zhtags" (slice "CIE 1931 / 1976" "交集与覆盖率" "导出 SVG / PNG")
-    "entags" (slice "CIE 1931 / 1976" "Overlap & coverage" "SVG / PNG"))
+    "zhd" "叠加两个色域，查看交集和覆盖率。"
+    "end" "Overlay two gamuts to see their overlap and coverage."
+    "zhtags" (slice "xy / u′v′" "导出 SVG / PNG")
+    "entags" (slice "xy / u′v′" "SVG / PNG export")
+    "zhSpec" (printf "%d 个可选条目，也可自定义原色和白点。" $gamutCount)
+    "enSpec" (printf "Choose from %d entries or specify your own primaries and white point." $gamutCount))
   (dict "slug" "transfer"
-    "zhd" "双向叠加 OETF 与 EOTF 传递曲线，自由切换线性/对数亮度、相对峰值、档位与 PQ 码值等 5 种纵轴，随时对照各空间公式参数。"
-    "end" "Overlay OETF and EOTF curves across 5 y-axes — linear/log cd/m², relative peak, stops, and PQ code — with per-space selection and live parameter readouts."
-    "zhtags" (slice "OETF / EOTF" "多空间叠图" "公式参数")
-    "entags" (slice "OETF / EOTF" "Multi-curve" "Parameters"))
+    "zhd" "比较同一曝光下的码值，或同一码值下的显示亮度。"
+    "end" "Compare code values at a given exposure or display luminance at a given code value."
+    "zhtags" (slice "OETF / EOTF" "多曲线叠加")
+    "entags" (slice "OETF / EOTF" "Curve overlays")
+    "zhSpec" "EOTF 可切换 5 种纵轴，分别为线性亮度、对数亮度、相对峰值、档位和 PQ 码值。"
+    "enSpec" "EOTF offers 5 y-axes covering linear and logarithmic luminance, relative peak, stops and PQ code values.")
   (dict "slug" "cmf"
-    "zhd" (printf "叠加 %d 套标准观察者（CIE 1931、CIE 1964、CIE 2015 2°/10°、Judd-Vos 1978、Potera 10°）的光谱三刺激值曲线与光谱轨迹，再模拟 %d 种显示基材（含 Sony BVM-HX3110、CINITY X LED 实测光谱）的观察者同色异谱失效，给出 Δu′v′、ΔE00、ΔCCT 与替代白点。" $cmfSets $cmfDisps)
-    "end" (printf "Overlay the colour-matching functions and spectral loci of %d observers (CIE 1931, CIE 1964, CIE 2015 2°/10°, Judd-Vos 1978, Potera 10°), then simulate observer metamerism failure across %d display spectra (including measured Sony BVM-HX3110 and CINITY X LED panels) with Δu′v′, ΔE00, ΔCCT, and an alternative white point." $cmfSets $cmfDisps)
-    "zhtags" (slice "1 nm 积分" "OMF Δu′v′" "替代白点")
-    "entags" (slice "1 nm integration" "OMF Δu′v′" "Alternative white point"))
+    "zhd" "模拟两台显示器的白点差异如何随观察者变化。"
+    "end" "See how the white point difference between two displays varies by observer."
+    "zhtags" (slice "光谱三刺激值" "替代白点")
+    "entags" (slice "Colour-matching functions" "Alternative white")
+    "zhSpec" (printf "%d 套观察者数据，%d 种显示器光谱。" $cmfSets $cmfDisps)
+    "enSpec" (printf "%d observer datasets and %d display spectra." $cmfSets $cmfDisps))
   (dict "slug" "inspector"
-    "zhd" "在 HSV、LCH、OKLCH、CAM02 JMH、Hellwig JMH 与 JzCH 六种选色平面上通过色相轮与彩度切面取色，同步换算全模型坐标并灰显超色域区域。"
-    "end" "Pick colours via hue wheel and chroma-lightness slice across six picking planes (HSV, LCH, OKLCH, CAM02 JMH, Hellwig JMH, JzCH), with live cross-model coordinates and out-of-gamut clipping."
-    "zhtags" (slice "色相轮 + 切片" "全模型换算" "超色域裁切")
-    "entags" (slice "Wheel & slice" "All models" "Out-of-gamut"))
+    "zhd" "选取颜色，换算坐标并检查是否超出目标色域。"
+    "end" "Pick a colour, convert its coordinates and check whether it fits the target gamut."
+    "zhtags" (slice "色相轮" "色域切片")
+    "entags" (slice "Hue wheel" "Gamut slices")
+    "zhSpec" "可在六种选色平面之间切换。"
+    "enSpec" "Switch between six selection planes.")
   (dict "slug" "smpte"
-    "zhd" (printf "收录 %d 部标准 / %s 个版本，支持按编号、标题、Scope 与关键词检索元数据，按类型、状态和年份筛选并直达 pub.smpte.org。" (int $sm.families) (lang.FormatNumber 0 (int $sm.versions)))
-    "end" (printf "Search metadata across %d standards in %s versions by number, title, scope, or keywords, filter by type, status, and year, and jump straight to pub.smpte.org." (int $sm.families) (lang.FormatNumber 0 (int $sm.versions)))
-    "zhtags" (slice "元数据检索" "多维筛选" "直达官方")
-    "entags" (slice "Metadata search" "Filters" "pub.smpte.org"))
+    "zhd" "按编号或关键词查找文档，核对版本和状态。"
+    "end" "Find documents by number or keyword and check their versions and status."
+    "zhtags" (slice "按年份筛选" "官方条目")
+    "entags" (slice "Year filter" "Official entries")
+    "zhSpec" (printf "收录 %d 个文档系列的 %s 个版本。" (int $sm.families) (lang.FormatNumber 0 (int $sm.versions)))
+    "enSpec" (printf "%d document families with %s versions." (int $sm.families) (lang.FormatNumber 0 (int $sm.versions))))
 }}
-{{/* 内部页面：内容不进公开仓库，公开分支上没有这些文件，条目随之消失 */}}
+{{/* 内部工具仅在对应页面存在时列出。 */}}
 {{ $internal := slice
   (dict "slug" "drt"
-    "zhd" "叠加对比 ACES 2.0、Baselight TCAM 与 Resolve CST 的中性灰影调曲线，支持自由增删曲线并实时核对锚点与峰值表。"
-    "end" "Overlay neutral-axis tone curves from ACES 2.0, Baselight TCAM, and Resolve CST, with dynamic curve management and an anchor/peak comparison table."
-    "zhtags" (slice "ACES / TCAM / CST" "中性灰曲线" "锚点与峰值表")
-    "entags" (slice "ACES / TCAM / CST" "Neutral axis" "Anchor table"))
+    "zhd" "比较不同显示渲染变换下的中性灰亮度和高光过渡。"
+    "end" "Compare neutral grey luminance and highlight roll-off across rendering transforms."
+    "zhtags" (slice "ACES / TCAM / CST" "锚点与峰值")
+    "entags" (slice "ACES / TCAM / CST" "Anchors and peaks"))
 }}
 {{ $prefix := cond $en "/en/" "/" }}
 {{ $internalShown := 0 }}
@@ -111,13 +123,25 @@
         {{ end }}
         {{ end }}
       </ul>
+      <details class="c-tool-specs">
+        <summary>{{ cond $en "Tool settings and datasets" "工具参数与数据" }}</summary>
+        <dl>
+          {{ range $tools }}
+          {{ $page := site.GetPage (printf "%stools/%s" $prefix .slug) }}
+          {{ if $page }}
+          <dt>{{ $page.Title }}</dt>
+          <dd class="c-tool-spec">{{ cond $en .enSpec .zhSpec }}</dd>
+          {{ end }}
+          {{ end }}
+        </dl>
+      </details>
       {{ if $internalShown }}
       <p class="c-tools-note">{{ cond $en
-        "Pages marked Internal are built from the local branch only — they never reach the published site, and disappear from this list on the public branch."
-        "带「内部」标记的页面只存在于本地分支，不随站点发布；切到公开分支后这一组条目会自动消失。" }}</p>
+        "Internal tools are available for research and verification."
+        "内部工具用于研究与验证。" }}</p>
       {{ end }}
       {{ with site.GetPage (printf "%sresearch" $prefix) }}
-      <p class="c-tools-more">{{ cond $en "The DRT write-ups — where the curves and parameters actually come from — sit under Research:" "DRT 曲线与参数从哪来，那几篇拆解在「研究」里：" }} <a href="{{ .RelPermalink }}">{{ .Title }} →</a></p>
+      <p class="c-tools-more">{{ cond $en "Read about the DRT curves and parameters in Research" "在研究资料中查看 DRT 曲线与参数的来源" }} <a href="{{ .RelPermalink }}">{{ .Title }} →</a></p>
       {{ end }}
     </div>
   </div>

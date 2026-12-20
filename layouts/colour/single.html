@@ -1,4 +1,12 @@
 {{ define "head_resources" }}
+{{ $page := . }}
+{{ if .Params.ref }}{{ with site.GetPage (printf "/colour/%s" .Params.ref) }}{{ $page = . }}{{ end }}{{ end }}
+{{ if and $page.Params.primaries (not $page.Params.transferOnly) }}
+{{ range slice "js/colour-models.js" "js/chart2d.js" }}
+{{ $asset := resources.Get . | minify | fingerprint }}
+<script defer src="{{ $asset.RelPermalink }}" integrity="{{ $asset.Data.Integrity }}"></script>
+{{ end }}
+{{ end }}
 {{ $css := resources.Get "css/colour.css" | minify | fingerprint }}
 <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
 {{ $locus := resources.Get "js/colour-locus.js" | minify | fingerprint }}
@@ -6,6 +14,8 @@
 {{/* HLG 的 OETF / OOTF / 黑位抬升公式在 hlg-ootf.js，与色彩空间资料页的图共用一份 */}}
 {{ $hlg := resources.Get "js/lib/hlg-ootf.js" | minify | fingerprint }}
 <script defer src="{{ $hlg.RelPermalink }}" integrity="{{ $hlg.Data.Integrity }}"></script>
+{{ $levels := resources.Get "js/lib/display-levels.js" | minify | fingerprint }}
+<script defer src="{{ $levels.RelPermalink }}" integrity="{{ $levels.Data.Integrity }}"></script>
 {{ $app := resources.Get "js/colour.js" | minify | fingerprint }}
 <script defer src="{{ $app.RelPermalink }}" integrity="{{ $app.Data.Integrity }}"></script>
 {{ end }}
@@ -36,7 +46,7 @@
       <script type="application/json" id="colour-ui">{{ dict
         "lang" $lang
         "xStops" (cond $en "Stops relative to 18% grey" "相对 18% 灰的档位（stops）")
-        "xEncoded" (cond $en "Code value (0–1)" "码值（0–1）")
+        "xEncoded" (cond $en "Code value" "码值")
         "xNorm" (cond $en "Normalised code value (0–1)" "归一化码值（0–1）")
         "xCode" (cond $en "Quantised code value ({b}-bit, {m})" "量化码值（{b}-bit，{m}）")
         "yLum" (cond $en (cond $d.eotfRel "Relative luminance (peak = 1)" "Luminance (cd/m²)") (cond $d.eotfRel "相对亮度（峰值 = 1）" "亮度（cd/m²）"))
@@ -46,12 +56,12 @@
         "tipNorm" (cond $en "Normalised" "归一化")
         "tipLum" (cond $en "Luminance" "亮度")
         "tipLinear" (cond $en "Linear" "线性")
-        "tipEncoded" (cond $en "Encoded" "编码")
+        "tipEncoded" (cond $en "Code value" "码值")
         "yLinear" (cond $en "Linear value" "线性值")
       | jsonify | safeJS }}</script>
       <div class="c-prose">
         {{ if .Params.wip }}
-        <aside class="c-note c-wip">{{ if $en }}Under construction: this page is still being revised — content and wording may change.{{ else }}施工中：本页仍在修订，内容与措辞可能变动。{{ end }}</aside>
+        <aside class="c-note c-wip">{{ if $en }}Provisional analysis. The conversion described here depends on the specified implementation. Check the source and normalisation before using it with other software.{{ else }}本页仍在复核。下列换算依赖特定实现，跨软件使用前请核对来源和归一化方式。{{ end }}</aside>
         {{ end }}
         {{ with .Params.noteBox }}<aside class="c-note">{{ . }}</aside>{{ end }}
         {{ with .Params.intro }}<p class="c-intro">{{ . }}</p>{{ end }}
@@ -62,7 +72,7 @@
           {{ partial "colour-figure.html" (dict
             "kind" "gamut"
             "label" (printf $t.labelGamut .Title)
-            "caption" (printf $t.figGamut .Title)) }}
+            "caption" (printf "%s %s" (printf $t.figGamut .Title) (cond $en "The background is an indicative sRGB preview. Use the outline to compare gamuts." "背景为 sRGB 示意着色，超出 sRGB 的颜色经过限幅。色域范围以轮廓线为准。"))) }}
           {{ end }}
           {{ if and $d.curveFigure $curve }}
           {{ partial "colour-figure.html" (dict
@@ -88,31 +98,31 @@
         </div>
         {{ if $showGamut }}{{ with $d.primaries }}
         <table>
-          <thead><tr><th></th><th>x</th><th>y</th></tr></thead>
+          <thead><tr><th>{{ cond $en "Primary / white" "原色 / 白点" }}</th><th>x</th><th>y</th></tr></thead>
           <tbody>
-            <tr><td>Red</td><td>{{ printf "%.4f" (index (index . 0) 0) }}</td><td>{{ printf "%.4f" (index (index . 0) 1) }}</td></tr>
-            <tr><td>Green</td><td>{{ printf "%.4f" (index (index . 1) 0) }}</td><td>{{ printf "%.4f" (index (index . 1) 1) }}</td></tr>
-            <tr><td>Blue</td><td>{{ printf "%.4f" (index (index . 2) 0) }}</td><td>{{ printf "%.4f" (index (index . 2) 1) }}</td></tr>
-            {{ with $d.whitePoint }}<tr><td>White ({{ $d.whiteName }})</td><td>{{ printf "%.4f" (index . 0) }}</td><td>{{ printf "%.4f" (index . 1) }}</td></tr>{{ end }}
+            <tr><td>{{ cond $en "Red" "红" }}</td><td>{{ printf "%.4f" (index (index . 0) 0) }}</td><td>{{ printf "%.4f" (index (index . 0) 1) }}</td></tr>
+            <tr><td>{{ cond $en "Green" "绿" }}</td><td>{{ printf "%.4f" (index (index . 1) 0) }}</td><td>{{ printf "%.4f" (index (index . 1) 1) }}</td></tr>
+            <tr><td>{{ cond $en "Blue" "蓝" }}</td><td>{{ printf "%.4f" (index (index . 2) 0) }}</td><td>{{ printf "%.4f" (index (index . 2) 1) }}</td></tr>
+            {{ with $d.whitePoint }}<tr><td>{{ cond $en "White" "白点" }} ({{ $d.whiteName }})</td><td>{{ printf "%.4f" (index . 0) }}</td><td>{{ printf "%.4f" (index . 1) }}</td></tr>{{ end }}
           </tbody>
         </table>
         {{ end }}{{ end }}
         {{ with .Params.gamutNote }}<p class="c-gamutnote">{{ . }}</p>{{ end }}
         {{ with .Params.whiteNote }}<p class="c-gamutnote">{{ . }}</p>{{ end }}
         {{ with .Params.transferNote }}<p class="c-gamutnote">{{ . }}</p>{{ end }}
-        {{/* 显示空间的这一块来自 FilmLight 的显示预设（1000 nit / 100 nit 白 之类），
+        {{/* 显示空间的这一块是显示预设（1000 nit / 100 nit 白 之类），
              不是标准内容，display-tf 条目只保留标准曲线与来源 */}}
         {{ if ne $d.category "Display Referred" }}{{ with $anchors }}
         <h2>{{ $t.transferHeading }}</h2>
         <table class="c-kv">
+          <thead><tr><th>{{ cond $en "Linear input" "线性输入" }}</th><th>{{ cond $en "Encoded result (unquantised)" "编码结果（未量化）" }}</th></tr></thead>
           <tbody>
-            {{ with .tf }}<tr><th>{{ $t.rowCurve }}</th><td>{{ . }}</td></tr>{{ end }}
-            <tr><th>{{ $t.rowPoints }}</th><td>{{ .black }} / {{ .white }}</td></tr>
             <tr><th>{{ $t.rowE0 }}</th><td>{{ .e0 }}</td></tr>
             <tr><th>{{ $t.rowE18 }}</th><td>{{ .e18 }}</td></tr>
             <tr><th>{{ $t.rowE1 }}</th><td>{{ .e1 }}</td></tr>
           </tbody>
         </table>
+        {{ with .tf }}<p>{{ $t.rowCurve }} · {{ . }}</p>{{ end }}
         {{ with .fromLin }}
         <h3>{{ $t.encHeading }}</h3>
         <pre>{{ . }}</pre>
@@ -126,15 +136,16 @@
         {{ if not $d.transferOnly }}{{ with $d.matrix }}
         {{ $mLabel := cond $en ($d.matrixLabelEn | default "") ($d.matrixLabel | default "") }}
         <h2>{{ if $d.matrixInverse }}{{ $t.matricesHeading }}{{ else }}{{ $mLabel | default $t.matrixHeading }}{{ end }}</h2>
-        <pre>{{ if not $mLabel }}{{ "RGB → XYZ\n" }}{{ end }}[ {{ printf "%14.12f" (index (index . 0) 0) }} {{ printf "%14.12f" (index (index . 0) 1) }} {{ printf "%14.12f" (index (index . 0) 2) }} ]
-[ {{ printf "%14.12f" (index (index . 1) 0) }} {{ printf "%14.12f" (index (index . 1) 1) }} {{ printf "%14.12f" (index (index . 1) 2) }} ]
-[ {{ printf "%14.12f" (index (index . 2) 0) }} {{ printf "%14.12f" (index (index . 2) 1) }} {{ printf "%14.12f" (index (index . 2) 2) }} ]</pre>
+        <p>{{ if eq $slug "filmlight-generic-negative" }}{{ cond $en "This matrix maps D65-normalised HPE cone responses to XYZ." "此矩阵将按 D65 归一化的 HPE 锥体响应转换为 XYZ。" }}{{ else if in (slice "adx10" "adx16") $slug }}{{ cond $en "This matrix maps linear relative exposure to XYZ. Its primaries describe the conversion basis." "此矩阵将线性相对曝光转换为 XYZ。原色表示换算基底。" }}{{ else }}{{ cond $en "The RGB → XYZ matrix takes linear RGB as input. Reference white is normalised to Y = 1." "RGB → XYZ 矩阵的输入为线性 RGB，参考白归一化至 Y = 1。" }}{{ end }}</p>
+        <pre>[ {{ partial "matrix-number.html" (index (index . 0) 0) }} {{ partial "matrix-number.html" (index (index . 0) 1) }} {{ partial "matrix-number.html" (index (index . 0) 2) }} ]
+[ {{ partial "matrix-number.html" (index (index . 1) 0) }} {{ partial "matrix-number.html" (index (index . 1) 1) }} {{ partial "matrix-number.html" (index (index . 1) 2) }} ]
+[ {{ partial "matrix-number.html" (index (index . 2) 0) }} {{ partial "matrix-number.html" (index (index . 2) 1) }} {{ partial "matrix-number.html" (index (index . 2) 2) }} ]</pre>
         {{ end }}
         {{ with $d.matrixInverse }}
         <pre>XYZ → RGB
-[ {{ printf "%14.12f" (index (index . 0) 0) }} {{ printf "%14.12f" (index (index . 0) 1) }} {{ printf "%14.12f" (index (index . 0) 2) }} ]
-[ {{ printf "%14.12f" (index (index . 1) 0) }} {{ printf "%14.12f" (index (index . 1) 1) }} {{ printf "%14.12f" (index (index . 1) 2) }} ]
-[ {{ printf "%14.12f" (index (index . 2) 0) }} {{ printf "%14.12f" (index (index . 2) 1) }} {{ printf "%14.12f" (index (index . 2) 2) }} ]</pre>
+[ {{ partial "matrix-number.html" (index (index . 0) 0) }} {{ partial "matrix-number.html" (index (index . 0) 1) }} {{ partial "matrix-number.html" (index (index . 0) 2) }} ]
+[ {{ partial "matrix-number.html" (index (index . 1) 0) }} {{ partial "matrix-number.html" (index (index . 1) 1) }} {{ partial "matrix-number.html" (index (index . 1) 2) }} ]
+[ {{ partial "matrix-number.html" (index (index . 2) 0) }} {{ partial "matrix-number.html" (index (index . 2) 1) }} {{ partial "matrix-number.html" (index (index . 2) 2) }} ]</pre>
         {{ end }}
         {{ end }}
         {{ with .Content }}{{ . }}{{ end }}
@@ -151,9 +162,9 @@
         {{ if $inVolume }}{{ $volumeURL = printf "%sgamut-volume/?space=%s" $toolsBase $slug }}{{ end }}
         {{ if or $compareURL $transferURL $volumeURL }}
         <p class="c-use">
-          <span class="c-use-label">{{ cond $en "Use this space" "用这个空间" }}</span>
-          {{ with $compareURL }}<a href="{{ . }}">{{ cond $en "Gamut compare" "色域比对" }} ↗</a>{{ end }}
-          {{ with $transferURL }}<a href="{{ . }}">{{ cond $en "Transfer compare" "传递函数比对" }} ↗</a>{{ end }}
+          <span class="c-use-label">{{ cond $en "Explore in tools" "在工具中查看" }}</span>
+          {{ with $compareURL }}<a href="{{ . }}">{{ cond $en "Compare gamuts" "比较色域" }} ↗</a>{{ end }}
+          {{ with $transferURL }}<a href="{{ . }}">{{ cond $en "Compare curves" "比较曲线" }} ↗</a>{{ end }}
           {{ with $volumeURL }}<a href="{{ . }}">{{ cond $en "Gamut volume" "色体积" }} ↗</a>{{ end }}
         </p>
         {{ end }}

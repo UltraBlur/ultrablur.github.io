@@ -24,20 +24,20 @@
   <header class="sm-hero">
     <div class="sm-hero-text">
       <p class="sm-kicker">SMPTE Document Library</p>
-      <h1>{{ cond $en "SMPTE standards" "SMPTE 文档库" }}</h1>
-      <p class="sm-lead">{{ cond $en (printf "%d standards in %s versions · metadata search over titles, scopes and keywords · straight to pub.smpte.org" (int $meta.families) (lang.FormatNumber 0 (int $meta.versions))) (printf "%d 部标准 · %s 个版本 · 元数据检索 · 关键词索引 · 一键直达 SMPTE 官方对应条目" (int $meta.families) (lang.FormatNumber 0 (int $meta.versions))) }}</p>
+      <h1>{{ cond $en "SMPTE document library" "SMPTE 文档库" }}</h1>
+      <p class="sm-lead">{{ cond $en (printf "Search metadata for %d document families in %s versions. Filter by year or status and open the official SMPTE entry." (int $meta.families) (lang.FormatNumber 0 (int $meta.versions))) (printf "检索 %d 个文档系列的 %s 个版本。按年份或状态筛选，再打开 SMPTE 官方条目。" (int $meta.families) (lang.FormatNumber 0 (int $meta.versions))) }}</p>
     </div>
     <div class="sm-hero-side" id="sm-hero-side">
-      <div class="sm-stat"><b>{{ int $meta.families }}</b><span>{{ cond $en "documents" "文档" }}</span></div>
+      <div class="sm-stat"><b>{{ int $meta.families }}</b><span>{{ cond $en "document families" "文档系列" }}</span></div>
       <div class="sm-stat"><b>{{ lang.FormatNumber 0 (int $meta.versions) }}</b><span>{{ cond $en "versions" "版本" }}</span></div>
-      <div class="sm-stat"><b>{{ substr $meta.snapshot_date 5 }}</b><span>{{ cond $en "snapshot" "官方快照" }}</span></div>
+      <div class="sm-stat"><b>{{ $meta.snapshot_date }}</b><span>{{ cond $en "snapshot" "官方快照" }}</span></div>
     </div>
   </header>
 
   <form class="sm-search" id="sm-form" role="search" autocomplete="off">
     <label class="sm-sr" for="sm-q">{{ cond $en "Search" "搜索" }}</label>
     <input id="sm-q" name="q" type="search" spellcheck="false"
-           placeholder="{{ cond $en "Designation, title, scope or keyword — e.g. 2110-10, HDR, DCP" "搜索编号、标题、Scope 或关键词，例如 2110-10、HDR、DCP" }}">
+           placeholder="{{ cond $en "Designation, title, scope or keyword — e.g. 2110-10, HDR, DCP" "搜索编号、标题、适用范围或关键词，例如 2110-10、HDR、DCP" }}">
     <button type="submit" class="sm-search-btn">{{ cond $en "Search" "检索" }}</button>
     <kbd class="sm-kbd">⌘K</kbd>
   </form>

@@ -8,16 +8,16 @@ draft = false
 # 高胡宇晨
 Gao Huyuchen
 
-DIT & DI & R&D
+DIT · DI · R&D
 
 Email: gaohuyuchen@foxmail.com
 
-Github: https://github.com/UltraBlur/
+GitHub: https://github.com/UltraBlur/
 
 ## Education
-![](/img/BFA_DFTT_Logo.png)
+![Beijing Film Academy, Department of Film and Television Technology](/img/BFA_DFTT_Logo.png)
 
 Beijing Film Academy - Department of Film and Television Technology
 
-**Bachelor: 2021.9 - 2025.6**
+**Bachelor’s degree · September 2021 – June 2025**
 

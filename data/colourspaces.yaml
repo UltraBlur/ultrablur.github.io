@@ -228,12 +228,6 @@
       group: working
       whiteName: D65
       primaries: [[0.8300, 0.3100], [0.1500, 0.9500], [0.0650, -0.0805]]
-    - title: "ProPhoto RGB（ROMM）"
-      titleEn: "ProPhoto RGB (ROMM)"
-      slug: primaries-prophoto
-      group: working
-      whiteName: D50
-      primaries: [[0.7347, 0.2653], [0.1596, 0.8404], [0.0366, 0.0001]]
 - key: display
   label: Display Referred
   items:
@@ -267,8 +261,8 @@
       group: display-gamut
       whiteName: D65
       primaries: [[0.6400, 0.3300], [0.2100, 0.7100], [0.1500, 0.0600]]
-    - title: "Cinity RGB 原色（D65）"
-      titleEn: "Cinity RGB primaries (D65)"
+    - title: "CINITY RGB 原色（D65）"
+      titleEn: "CINITY RGB primaries (D65)"
       slug: cinity-rgb-d65
       group: display-gamut
       whiteName: D65
@@ -303,6 +297,12 @@
       group: display-gamut
       whiteName: D50
       primaries: [[0.6300, 0.3400], [0.2950, 0.6050], [0.1500, 0.0750]]
+    - title: "ProPhoto RGB（ROMM）"
+      titleEn: "ProPhoto RGB (ROMM)"
+      slug: primaries-prophoto
+      group: display-gamut
+      whiteName: D50
+      primaries: [[0.7347, 0.2653], [0.1596, 0.8404], [0.0366, 0.0001]]
     - title: "sRGB 分段曲线"
       titleEn: "sRGB piecewise curve"
       slug: tf-srgb
@@ -320,11 +320,9 @@
       group: display-tf
       transfer: γ = 1.8 / 2.2 / 2.35 / 2.4 / 2.6 / 2.8 等具名幂次（无线性段）
       transferEn: "γ = 1.8 / 2.2 / 2.35 / 2.4 / 2.6 / 2.8 and other named exponents (no linear segment)"
-    - title: "Adobe RGB Gamma 563/256"
+    - title: "Adobe RGB"
       slug: tf-adobe-rgb-gamma
       group: display-tf
-      transfer: 563/256 ≈ 2.199
-      transferEn: "563/256 ≈ 2.199"
     - title: "ST 2084（PQ）"
       titleEn: "ST 2084 (PQ)"
       slug: st2084

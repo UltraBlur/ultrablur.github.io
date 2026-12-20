@@ -1,4 +1,7 @@
 +++
+sources = [
+  { title = "ICC：三分量颜色编码登记库", url = "https://registry.color.org/rgb-registry/adobergb" },
+]
 title = "Adobe RGB 原色（D65）"
 aliases = ["/colour/adobe-rgb/"]
 date = 2026-11-06T10:00:00+08:00

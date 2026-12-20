@@ -1,4 +1,7 @@
 +++
+sources = [
+  { title = "ICC：三分量颜色编码登记库", url = "https://registry.color.org/rgb-registry/bt2020" },
+]
 title = "Rec.2020 原色（D65）"
 date = 2026-11-06T10:00:00+08:00
 draft = false

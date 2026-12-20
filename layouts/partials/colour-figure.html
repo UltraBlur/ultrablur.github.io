@@ -9,19 +9,19 @@
      pure 由 tests/eotf-options.test.mjs 读取，用来保证纯幂函数页不混入别的曲线。 */}}
 {{ $curves := slice
   (dict "v" "srgb"      "label" $t.optSrgb                 "pure" false)
-  (dict "v" "gamma18"   "label" "Gamma 1.8"                "pure" true)
-  (dict "v" "gamma1961" "label" "Gamma 1.961"              "pure" true)
-  (dict "v" "gamma563"  "label" "Gamma 563/256 (2.1992)"   "pure" true)
-  (dict "v" "gamma22"   "label" "Gamma 2.2"                "pure" true)
-  (dict "v" "gamma2222" "label" "Gamma 2.2222 (1/0.45)"    "pure" true)
-  (dict "v" "gamma235"  "label" "Gamma 2.35 (EBU)"         "pure" true)
-  (dict "v" "gamma24"   "label" "Gamma 2.4"                "pure" true)
-  (dict "v" "gamma26"   "label" "Gamma 2.6"                "pure" true)
-  (dict "v" "gamma28"   "label" "Gamma 2.8"                "pure" true)
+  (dict "v" "gamma18"   "label" (printf "%s 1.8" $t.optPurePower) "pure" true)
+  (dict "v" "gamma1961" "label" (printf "%s 1.961" $t.optPurePower) "pure" true)
+  (dict "v" "gamma563"  "label" (printf "%s 563/256 (2.1992)" $t.optPurePower) "pure" true)
+  (dict "v" "gamma22"   "label" (printf "%s 2.2" $t.optPurePower) "pure" true)
+  (dict "v" "gamma2222" "label" (printf "%s 2.2222 (1/0.45)" $t.optPurePower) "pure" true)
+  (dict "v" "gamma235"  "label" (printf "%s 2.35 (EBU)" $t.optPurePower) "pure" true)
+  (dict "v" "gamma24"   "label" (printf "%s 2.4" $t.optPurePower) "pure" true)
+  (dict "v" "gamma26"   "label" (printf "%s 2.6" $t.optPurePower) "pure" true)
+  (dict "v" "gamma28"   "label" (printf "%s 2.8" $t.optPurePower) "pure" true)
   (dict "v" "bt1886"    "label" "BT.1886"                  "pure" false)
   (dict "v" "hlg"       "label" "HLG (BT.2100)"            "pure" false)
   (dict "v" "cinity"    "label" "CINITY Log"               "pure" false)
-  (dict "v" "pq"        "label" "ST 2084 (PQ)"             "pure" false)
+  (dict "v" "pq"        "label" (cond $en "ST 2084 (PQ)" "ST 2084（PQ）")             "pure" false)
 }}
 {{ $customOpt := dict "v" "custom" "label" $t.optCustom "pure" true }}
 {{ $list := $curves }}
@@ -59,12 +59,12 @@
       <label class="c-eotf-check"><input class="c-eotf-log" type="checkbox"> {{ $t.logAxis }}</label>
     </div>
     <div class="c-eotf-group">
-      <label>{{ $t.peakWhite }} <input class="c-eotf-lw" type="number" value="{{ .lwDefault | default 100 }}" min="1" max="10000" step="10"> cd/m²</label>
+      <label>{{ $t.peakWhite }} <input class="c-eotf-lw" type="number" value="{{ .lwDefault | default 100 }}" min="1" max="10000" step="any"> cd/m²</label>
       <label>{{ $t.blackLevel }} <input class="c-eotf-lb" type="number" value="0" min="0" max="10" step="0.01" disabled> cd/m²</label>
       {{ if $hasHlg }}
       <span class="c-eotf-hlg" hidden>
         <span class="c-eotf-hlg-g" title="{{ $t.note5f }}">{{ $t.hlgGamma }} <b>1.20</b></span>
-        <span class="c-eotf-hlg-b" title="{{ $t.note5g }}" hidden>{{ $t.hlgBeta }} <b>0.000</b></span>
+        <span class="c-eotf-hlg-b" title="{{ $t.hlgReferenceEotf }}" hidden>{{ $t.hlgBeta }} <b>0.000</b></span>
       </span>
       {{ end }}
     </div>

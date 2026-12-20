@@ -61,6 +61,7 @@
         "items" (slice (dict "title" (cond $en "Tools" "工具") "url" (cond $en "/en/tools/" "/tools/" | relURL)))
       ) }}
       <header class="c-hero"><h1>{{ .Title }}</h1></header>
+      <p class="c-intro">{{ cond $en "Compare two outlines on the selected chromaticity diagram. Each overlap percentage uses the named area as its denominator. The diagram does not show luminance." "在所选色度图上比较两个边界。交集占比以标明的色域面积为分母，图中不包含亮度。" }}</p>
       <script type="application/json" id="compare-data">{{ dict
         "spaces" $spaces
         "lang" $lang
@@ -138,7 +139,7 @@
             <tbody></tbody>
           </table>
         </div>
-        <p class="c-cmp-note">{{ cond $en "Pointer's Gamut: real surface colours (CIE 1931 2° observer, CIE illuminant C) projected onto xy; data after Pointer (1980)." "Pointer's Gamut：CIE 1931 2° 观察者、CIE C 光源下的表面色在 xy 上的投影；数据来自 Pointer (1980)。" }}</p>
+        <p class="c-cmp-note">{{ cond $en "Pointer coverage is the fraction of the projected Pointer convex hull covered by the selected gamut in this diagram. It excludes luminance. Pointer (1980), CIE illuminant C, CIE 1931 2° observer." "Pointer 覆盖率为当前色度图中所选色域与 Pointer 投影凸包的交集面积除以该凸包面积，不计亮度分布。数据取自 Pointer（1980），采用 CIE 标准照明体 C 和 CIE 1931 2° 标准色度观察者。" }}</p>
       </div>
     </div>
   </div>

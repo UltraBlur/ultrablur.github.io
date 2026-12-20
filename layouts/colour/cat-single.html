@@ -17,6 +17,7 @@
 {{ if $ref }}{{ with site.GetPage (printf "/cat/%s" $ref) }}{{ $src = . }}{{ end }}{{ end }}
 {{ $d := $src.Params }}
 {{ $slug := cond (ne $ref "") $ref (path.Base .File.Dir) }}
+{{ $isXYZ := eq $slug "xyz-scaling" }}
 {{ $srcWhite := $d.srcWhite | default "D65" }}
 {{ $dstWhite := $d.dstWhite | default "D50" }}
 {{ $vd := partial "cat-viz-data.html" (dict "en" $en) }}
@@ -31,55 +32,39 @@
       ) }}
       <header class="c-hero"><h1>{{ .Title }}</h1></header>
       <div class="c-prose">
-        {{ with .Params.intro }}<p class="c-intro">{{ . }}</p>{{ end }}
+        {{ with .Params.intro }}<p class="c-intro">{{ . | markdownify }}</p>{{ end }}
         <table class="c-kv c-cat-meta">
           <tbody>
-            <tr><th>{{ cond $en "Year" "年" }}</th><td>{{ $d.year }}</td></tr>
-            <tr><th>{{ cond $en "First published in" "出处" }}</th><td>{{ if $en }}{{ $d.standardEn | default $d.standard }}{{ else }}{{ $d.standard }}{{ end }}</td></tr>
-            <tr><th>{{ cond $en "Cone space" "锥体空间" }}</th><td>{{ cond $en $d.coneEn $d.cone }}</td></tr>
+            <tr><th>{{ cond $en "Year" "年份" }}</th><td>{{ $d.year }}</td></tr>
+            <tr><th>{{ cond $en "Source" "出处" }}</th><td>{{ if $en }}{{ $d.standardEn | default $d.standard }}{{ else }}{{ $d.standard }}{{ end }}</td></tr>
+            <tr><th>{{ cond $en "Space" "适应空间" }}</th><td>{{ cond $en $d.coneEn $d.cone }}</td></tr>
+            <tr><th>{{ cond $en "Form" "统一形式" }}</th><td><code>XYZ<sub>c</sub> = M⁻¹ · diag(D<sub>R</sub>, D<sub>G</sub>, D<sub>B</sub>) · M · XYZ</code>{{ if $en }} (<a href="{{ "/en/cat/basis/" | relURL }}">derivation &amp; D</a>){{ else }}（<a href="{{ "/cat/basis/" | relURL }}">一般式与适应度 D</a>）{{ end }}</td></tr>
           </tbody>
         </table>
 
-        <h2>{{ cond $en "Transform" "变换式" }}</h2>
-        <div class="c-eq">
-          <span class="c-eq-l">(R<sub>w</sub>, G<sub>w</sub>, B<sub>w</sub>)ᵀ = M · XYZ<sub>w</sub></span>
-          <span class="c-eq-r">{{ cond $en "the source white into cone space (Eq. D.1)" "源白进锥体空间（式 D.1）" }}</span>
-          <span class="c-eq-l">(R<sub>wr</sub>, G<sub>wr</sub>, B<sub>wr</sub>)ᵀ = M · XYZ<sub>wr</sub></span>
-          <span class="c-eq-r">{{ cond $en "the reference white, likewise (Eq. D.1)" "参考白（目标白）同样算一次（式 D.1）" }}</span>
-          <span class="c-eq-l">D<sub>R</sub> = D · R<sub>wr</sub>/R<sub>w</sub> + 1 − D</span>
-          <span class="c-eq-r">{{ cond $en "one per channel; at D = 1 this is just R_wr/R_w (Eq. D.2)" "三路各一；D = 1 时就是 R_wr/R_w（式 D.2）" }}</span>
-          <span class="c-eq-l">(R, G, B)ᵀ = M · XYZ</span>
-          <span class="c-eq-r">{{ cond $en "the sample, into the same space (Eq. D.14)" "样品进同一个空间（式 D.14）" }}</span>
-          <span class="c-eq-l">(R<sub>c</sub>, G<sub>c</sub>, B<sub>c</sub>)ᵀ = diag(D<sub>R</sub>, D<sub>G</sub>, D<sub>B</sub>) · (R, G, B)ᵀ</span>
-          <span class="c-eq-r">{{ cond $en "multiplied channel by channel (Eq. D.15)" "逐通道相乘（式 D.15）" }}</span>
-          <span class="c-eq-l">(X<sub>c</sub>, Y<sub>c</sub>, Z<sub>c</sub>)ᵀ = M⁻¹ · (R<sub>c</sub>, G<sub>c</sub>, B<sub>c</sub>)ᵀ</span>
-          <span class="c-eq-r">{{ cond $en "back to tristimulus values" "回到三刺激值" }}</span>
-        </div>
-        <p class="c-gamutnote">{{ cond $en
-          "The equation numbers are CIE 15:2018 Annex D's own (they write out CIECAM02's CAT02; another M changes nothing structural). D is the degree of chromatic adaptation — one scalar; D_R, D_G, D_B are the three coefficients. Different quantities, similar names."
-          "式号是 CIE 15:2018 Annex D 的 CIECAM02 编号，换成别的 M 结构不变。D 是色适应程度，一个标量；D_R、D_G、D_B 是三个系数——两个名字相近，不是一回事。" }}</p>
-
         <h2>{{ cond $en "Matrix" "矩阵" }}</h2>
-        <p class="c-cat-axis">{{ cond $en "XYZ → cone responses" "XYZ → 锥体响应" }}</p>
+        <p class="c-cat-axis">{{ if $isXYZ }}{{ cond $en "M = I (identity matrix in XYZ)" "M = I（XYZ 空间单位阵）" }}{{ else }}{{ cond $en "M: XYZ → cone responses" "M：XYZ → 锥体响应" }}{{ end }}</p>
         {{ partial "cat-matrix.html" (dict "m" $d.matrix) }}
         {{ with $d.matrixInv }}
-        <p class="c-cat-axis">{{ cond $en "Cone responses → XYZ (inverse of M)" "锥体响应 → XYZ（由 M 求逆）" }}</p>
+        <p class="c-cat-axis">{{ if $isXYZ }}{{ cond $en "M⁻¹ = I" "M⁻¹ = I" }}{{ else }}{{ cond $en "M⁻¹: cone responses → XYZ" "M⁻¹：锥体响应 → XYZ" }}{{ end }}</p>
         {{ partial "cat-matrix.html" (dict "m" .) }}
         {{ end }}
 
-        <h2>{{ cond $en "Effective cone sensitivities" "有效锥体光谱灵敏度" }}</h2>
-        <p class="c-cat-axis">{{ cond $en
-          "Solid: this transform. Dashed: Hunt–Pointer–Estevez for comparison. The curve is M applied to the CIE 1931 2° colour-matching functions, normalised per channel."
-          "实线是本变换，虚线是 Hunt–Pointer–Estevez 对照。曲线由 CIE 1931 2° 光谱三刺激值经 M 计算，每通道按峰值归一。" }}</p>
+        <h2>{{ if $isXYZ }}{{ cond $en "Channel spectral curves" "通道光谱响应对照" }}{{ else }}{{ cond $en "Effective cone sensitivities" "有效锥体光谱灵敏度" }}{{ end }}</h2>
+        <p class="c-cat-axis">{{ if $isXYZ }}{{ cond $en
+          "Solid: CIE 1931 2° colour-matching functions x̄, ȳ, z̄ (M = I, peak-normalised per channel). Dashed: Hunt–Pointer–Estevez cone responses."
+          "实线为 CIE 1931 2° 光谱三刺激值 x̄, ȳ, z̄（M = I，各通道按峰值归一），虚线为 Hunt–Pointer–Estevez 锥体响应对照。" }}{{ else }}{{ cond $en
+          "Solid: M applied to the CIE 1931 2° colour-matching functions (380–700 nm, peak-normalised per channel). Dashed: Hunt–Pointer–Estevez."
+          "实线为 M 作用于 CIE 1931 2° 光谱三刺激值（380–700 nm，各通道按峰值归一），虚线为 Hunt–Pointer–Estevez 对照。" }}{{ end }}</p>
         <div data-cat-viz="cones" data-slug="{{ $slug }}" data-ref="von-kries" data-compact="true"></div>
 
-        <h2>{{ cond $en "White point" "白点" }}</h2>
+        <h2>{{ cond $en "White-point adaptation matrix" "白点适应矩阵" }}</h2>
         <p class="c-cat-axis">{{ cond $en
-          "Change the source or target white and the degree D; the equivalent matrix and the white-point check recompute below."
-          "改源白、目标白与适应度 D，下面的等效矩阵与白点校验表会实时重算。" }}</p>
+          "Select source white, target white and degree of adaptation D to recompute the 3×3 matrix and white-point check."
+          "选择源白、目标白与适应度 D，实时重算等效 3×3 矩阵与白点校验。" }}</p>
         <div id="cat-adapt"></div>
 
-        {{ partial "cat-walk.html" (dict "m" $d.matrix "mi" $d.matrixInv "src" $srcWhite "dst" $dstWhite "en" $en) }}
+        {{ partial "cat-walk.html" (dict "slug" $slug "m" $d.matrix "mi" $d.matrixInv "src" $srcWhite "dst" $dstWhite "en" $en) }}
 
         {{ with (cond $en $d.dNoteEn $d.dNote) }}
         <h2>{{ cond $en "Degree of adaptation D" "适应度 D" }}</h2>

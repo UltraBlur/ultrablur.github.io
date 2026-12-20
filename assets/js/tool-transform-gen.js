@@ -19,7 +19,7 @@
   var EN = lang === 'en';
 
   /* ---------------- 空间与曲线清单 ---------------- */
-  var spaces = (cfg.spaces || []).filter(function (s) { return s.matrix && s.primaries; });
+  var spaces = (cfg.spaces || []).filter(function (s) { return s.matrix && s.primaries && (s.category === 'Scene Referred' || s.category === 'Display Referred'); });
   var bySlug = {};
   spaces.forEach(function (s) { bySlug[s.slug] = s; });
 
@@ -43,6 +43,9 @@
     'primaries-srgb-rec709': 'srgb', 'primaries-rec2020': 'pq',
     'primaries-p3-d65': 'bt1886', 'primaries-p3-dci': 'bt1886',
     'primaries-adobe-rgb': 'power', 'primaries-prophoto': 'power',
+    'primaries-apple-rgb': 'power', 'primaries-colormatch-rgb': 'power',
+    'primaries-smpte-c': 'bt1886', 'primaries-pal-ebu': 'bt1886',
+    'primaries-ntsc-1953': 'power',
     'cinity-rgb-d65': 'cinity-log'
   };
 
@@ -73,6 +76,7 @@
     D60: [0.32168, 0.33767],
     D50: [0.3457, 0.3585],
     'P3-DCI': [0.314, 0.351],
+    C: [0.31006, 0.31616],
     E: [1 / 3, 1 / 3]
   };
 
@@ -359,7 +363,6 @@
         white: s.white,
         whiteName: s.whiteName,
         matrix: s.matrix,
-        sourceSpace: s.sourceSpace || '',
         tf: st.tf,
         tfParams: p
       };
@@ -378,7 +381,6 @@
       white: c.white,
       whiteName: whiteNameOf(c.white),
       matrix: null,
-      sourceSpace: '',
       tf: tf,
       tfParams: cp
     };

@@ -176,6 +176,18 @@ const superWhite = C.convert([1.5, 1.5, 1.5], {
 }, {});
 ok('超白保留为 >1', superWhite.ok && superWhite.out.norm.every((v) => v > 1), superWhite.ok ? superWhite.out.norm.join(',') : 'blocked');
 
+for (const [id, lw, lb] of [['bt1886',1,1], ['bt1886',1,2], ['hlg',48,10]]) {
+  const side = {space:bt2020, transfer:tf(id), params:{lw,lb}, enc:{mode:'float'}};
+  const valid = {...side, params:{lw:1000,lb:0}};
+  for (const pair of [[side,valid],[valid,side]]) {
+    const result = C.convert([0,0,0], ...pair);
+    ok(id+' invalid levels rejected before conversion', !result.ok && result.problems[0].key === 'levels');
+  }
+}
+ok('BT.1886 black', near(tf('bt1886').decode(0,{lw:100,lb:.1}),.1));
+ok('BT.1886 mid grey', near(tf('bt1886').decode(.5,{lw:100,lb:.1}),21.60491116738936));
+ok('BT.1886 invalid input cannot look black', Number.isNaN(tf('bt1886').decode(0,{lw:1,lb:1})));
+
 /* 9. HLG 配非 BT.2020 原色 → 阻断 */
 const badHlg = C.convert([0.5, 0.5, 0.5], {
   space: srgb, transfer: hlg, params: { lw: 1000 }, enc: { mode: 'float' }

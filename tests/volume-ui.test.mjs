@@ -254,19 +254,22 @@ function createEnv(initialSearch = '', lang = 'zh') {
   const resetBtn = makeEl('button', 'vol-reset'); host.appendChild(resetBtn);
 
   const stage = makeEl('div'); stage.className = 'c-vol-stage'; host.appendChild(stage);
+  const uniforms = new Map();
+  const shaders = [];
   const glMock = {
     VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, COMPILE_STATUS: 3, LINK_STATUS: 4,
     ARRAY_BUFFER: 5, ELEMENT_ARRAY_BUFFER: 6, STATIC_DRAW: 7, DEPTH_TEST: 8,
     LEQUAL: 9, CULL_FACE: 10, BACK: 11, COLOR_BUFFER_BIT: 12, DEPTH_BUFFER_BIT: 13,
     FLOAT: 14, UNSIGNED_SHORT: 15, TRIANGLES: 16, BLEND: 17, SRC_ALPHA: 18,
     ONE_MINUS_SRC_ALPHA: 19, LINES: 20, POINTS: 21,
-    createShader() { return {}; }, shaderSource() {}, compileShader() {}, getShaderParameter() { return true; },
+    createShader() { return {}; }, shaderSource(_shader, source) { shaders.push(source); }, compileShader() {}, getShaderParameter() { return true; },
     createProgram() { return {}; }, attachShader() {}, linkProgram() {}, getProgramParameter() { return true; },
-    getAttribLocation() { return 0; }, getUniformLocation() { return {}; },
+    getAttribLocation() { return 0; }, getUniformLocation(_prog, name) { return name; },
+    isContextLost() { return false; },
     createBuffer() { return {}; }, bindBuffer() {}, bufferData() {}, viewport() {},
     clearColor() {}, clear() {}, enable() {}, disable() {}, depthFunc() {}, cullFace() {},
     depthMask() {},
-    blendFunc() {}, useProgram() {}, uniformMatrix4fv() {}, uniform1f() {},
+    blendFunc() {}, useProgram() {}, uniformMatrix4fv() {}, uniform1f(name, value) { uniforms.set(name, value); },
     enableVertexAttribArray() {}, disableVertexAttribArray() {}, vertexAttribPointer() {},
     vertexAttrib4fv() {}, drawElements() {}, drawArrays() {}
   };
@@ -289,8 +292,13 @@ function createEnv(initialSearch = '', lang = 'zh') {
   const GeomBase = require(path.join(root, 'assets/js/colour-volume-geom.js'));
   let buildSurfaceCalls = 0;
   let buildMultiCalls = 0;
+  let latestSurface = null;
   const GeomSpy = Object.assign({}, GeomBase, {
-    buildSurface() { buildSurfaceCalls++; return GeomBase.buildSurface.apply(GeomBase, arguments); },
+    buildSurface(...args) {
+      buildSurfaceCalls++;
+      latestSurface = GeomBase.buildSurface(...args);
+      return latestSurface;
+    },
     buildMultiSurface() { buildMultiCalls++; return GeomBase.buildMultiSurface.apply(GeomBase, arguments); }
   });
   const Models = require(path.join(root, 'assets/js/colour-models.js'));
@@ -336,6 +344,9 @@ function createEnv(initialSearch = '', lang = 'zh') {
   return {
     el: (id) => elementsById.get(id),
     canvas,
+    host,
+    uniforms,
+    shaders,
     labelsEl,
     legendEl,
     coordNote,
@@ -349,6 +360,7 @@ function createEnv(initialSearch = '', lang = 'zh') {
     getReplaceCount: () => replaceCount,
     resetCounters: () => { replaceCount = 0; buildSurfaceCalls = 0; buildMultiCalls = 0; },
     getCounts: () => ({ replaceCount, buildSurfaceCalls, buildMultiCalls }),
+    getSurface: () => latestSurface,
     flushRaf: (ts) => { const fns = rafQueue.splice(0, rafQueue.length); fns.forEach((f) => f(ts)); },
     rafLen: () => rafQueue.length,
     firePopstate: (search) => {
@@ -1018,10 +1030,10 @@ function createEnv(initialSearch = '', lang = 'zh') {
   ok('RGBW：选中后面板显示、自定义多基色面板隐藏',
     env.rgbwPanel.hidden === false &&
     env.windowMock.document.querySelector('[data-vol-custom]').hidden === true);
-  ok('RGBW：状态栏给出 CLO / WLO / 比值与算法特征',
-    env.rgbwStatus.textContent.includes('CLO = 1.00') &&
-    env.rgbwStatus.textContent.includes('WLO = 1.50') &&
-    env.rgbwStatus.textContent.includes('1.50×') &&
+  ok('RGBW：状态栏分别给出参考白、驱动白与四通道全开 Y',
+    env.rgbwStatus.textContent.includes('参考白 Y = 1.00') &&
+    env.rgbwStatus.textContent.includes('驱动白 Y = 1.50') &&
+    env.rgbwStatus.textContent.includes('独立全开 Y = 1.50') &&
     env.rgbwStatus.textContent.includes('poynton note'),
     env.rgbwStatus.textContent);
   ok('RGBW：URL 写入 space=rgbw-sim 与 rgbw 参数',
@@ -1035,7 +1047,7 @@ function createEnv(initialSearch = '', lang = 'zh') {
     env.windowMock.__vol.layers.some((l) => l.key === 'overlayRgbwEnv'),
     JSON.stringify(env.windowMock.__vol.layers));
   ok('RGBW：图例有实体与包络条目',
-    legend().includes('实体 · RGBW 驱动模拟') && legend().includes('物理 Zonotope 包络'), legend());
+    legend().includes('实体 · RGBW 驱动模拟') && legend().includes('理论硬件包络'), legend());
 
   /* 切算法：WLO 与几何即时变化 */
   env.el('vol-rgbw-mode').value = 'additive';
@@ -1043,7 +1055,9 @@ function createEnv(initialSearch = '', lang = 'zh') {
   env.flushRaf(48);
   st = env.windowMock.__volState();
   ok('RGBW：切到加色替代后 WLO = 1.00 且几何重建',
-    st.wlo === 1 && env.rgbwStatus.textContent.includes('WLO = 1.00') &&
+    st.wlo === 1 && env.rgbwStatus.textContent.includes('驱动白 Y = 1.00') &&
+    env.rgbwStatus.textContent.includes('独立全开 Y = 1.50') &&
+    env.el('vol-rgbw-ref').options[1].textContent.includes('Y = 1.00') &&
     new URL(env.getUrl()).searchParams.get('rgbw').includes('additive'),
     JSON.stringify(st) + ' / ' + env.getUrl());
   ok('RGBW：加色替代状态栏带自己的特征句',
@@ -1058,8 +1072,12 @@ function createEnv(initialSearch = '', lang = 'zh') {
   /* β 滑块：input 实时重算不写 URL，change 落盘 */
   env.resetCounters();
   const beta = env.el('vol-rgbw-beta');
+  beta.value = '0.40';
+  beta.dispatchEvent({ type: 'input', target: beta });
   beta.value = '0.30';
   beta.dispatchEvent({ type: 'input', target: beta });
+  ok('RGBW：同帧多个 input 先排队', env.getCounts().buildSurfaceCalls === 0);
+  env.flushRaf(56);
   ok('RGBW：拖 β 实时重算且不写 URL',
     env.getCounts().buildSurfaceCalls === 1 && env.getCounts().replaceCount === 0 &&
     env.windowMock.__volState().rgbw.beta === 0.3,
@@ -1068,7 +1086,22 @@ function createEnv(initialSearch = '', lang = 'zh') {
     env.el('vol-rgbw-beta-val').textContent);
   beta.dispatchEvent({ type: 'change', target: beta });
   ok('RGBW：松手后 β 写入 URL',
-    new URL(env.getUrl()).searchParams.get('rgbw').includes('0.30'), env.getUrl());
+    new URL(env.getUrl()).searchParams.get('rgbw').includes('0.30') &&
+    env.getCounts().buildSurfaceCalls === 1 && env.getCounts().replaceCount === 1, env.getUrl());
+
+  for (const value of ['0.35', '0.70', '0.55']) {
+    beta.value = value;
+    beta.dispatchEvent({ type: 'input' });
+    env.flushRaf(58);
+  }
+  ok('RGBW：动态包络缓存固定为一条', env.windowMock.__volState().rgbwEnvelopeCacheEntries === 1);
+  beta.value = '0.60';
+  beta.dispatchEvent({ type: 'input' });
+  beta.dispatchEvent({ type: 'change' });
+  env.flushRaf(60);
+  ok('RGBW：帧前 change 应用并保存最后 β',
+    env.windowMock.__volState().rgbw.beta === 0.6 &&
+    new URL(env.getUrl()).searchParams.get('rgbw').includes('0.60'));
 
   /* 包络开关：只改画不画，不动相机 */
   const before = env.windowMock.__volState();
@@ -1103,8 +1136,8 @@ function createEnv(initialSearch = '', lang = 'zh') {
     cold.el('vol-rgbw-ref').value === 'wlo' &&
     cold.el('vol-rgbw-env').checked === false,
     `${cold.el('vol-rgbw-base').value}/${cold.el('vol-rgbw-mode').value}/${cold.el('vol-rgbw-beta').value}/${cold.el('vol-rgbw-ref').value}/${cold.el('vol-rgbw-env').checked}`);
-  ok('RGBW 冷启动：面板可见、状态栏 WLO = 1.30',
-    cold.rgbwPanel.hidden === false && cold.rgbwStatus.textContent.includes('WLO = 1.30'),
+  ok('RGBW 冷启动：面板可见、状态栏驱动白 Y = 1.30',
+    cold.rgbwPanel.hidden === false && cold.rgbwStatus.textContent.includes('驱动白 Y = 1.30'),
     cold.rgbwStatus.textContent);
   ok('RGBW 冷启动：基底与算法生效、包络关闭',
     cold.windowMock.__volState().rgbw.base === 'primaries-rec2020' &&
@@ -1267,6 +1300,56 @@ function createEnv(initialSearch = '', lang = 'zh') {
   ok('切回 sRGB/Lab 后自动解锁并恢复原勾选态',
     locChk.disabled === false && locChk.checked === true &&
     env.windowMock.__vol.layers.some((l) => l.key === 'overlayLocus'));
+}
+
+{
+  const env = createEnv('?coord=xyz');
+  const version = () => env.host.getAttribute('data-vol-state-version');
+  const drawn = () => env.host.getAttribute('data-vol-rendered-version');
+  ok('首次有效帧绘制前未标记就绪', Number(version()) > 0 && !drawn());
+  env.flushRaf(16);
+  ok('XYZ：反射法线 Z 与渲染手系同步',
+    env.shaders.some((src) => src.includes('aNor.z * uZSign')) && env.uniforms.get('uZSign') === -1);
+  ok('首次有效帧绘制后提交状态版本', drawn() === version());
+  function normalDots() {
+    const { pos, nor } = env.getSurface();
+    const row = 31;
+    const centre = 3 * (4 * row * row + 15 * row + 15); // B = 0 at R = G = 0.5
+    const normal = Array.from(nor.subarray(centre, centre + 3));
+    normal[2] *= env.uniforms.get('uZSign');
+    return [row, 1].map((step) => {
+      const tangent = normal.map((_, i) => pos[centre + 3 * step + i] - pos[centre + i]);
+      return tangent.reduce((sum, component, i) => sum + component * normal[i], 0) / Math.hypot(...tangent);
+    });
+  }
+  ok('XYZ：默认左手系 B=0 法线垂直于两条网格边', normalDots().every((d) => near(d, 0, 3e-6)));
+  const hand = env.el('vol-rh');
+  for (const checked of [true, false]) {
+    hand.checked = checked;
+    hand.dispatchEvent({ type: 'change' });
+    ok('手系改变后等待新版本绘制', drawn() !== version());
+    env.flushRaf(32);
+    ok('XYZ：手系切换后法线反射一致', env.uniforms.get('uZSign') === (checked ? 1 : -1));
+    ok('手系改变后的绘制标记对应当前版本', drawn() === version());
+    ok('XYZ：切换手系后 B=0 法线仍垂直于两条网格边', normalDots().every((d) => near(d, 0, 3e-6)));
+  }
+}
+
+{
+  const env = createEnv('?coord=xyz');
+  env.canvas.clientWidth = env.canvas.clientHeight = 374;
+  for (const rightHanded of [false, true]) {
+    const hand = env.el('vol-rh');
+    hand.checked = rightHanded;
+    hand.dispatchEvent({ type: 'change' });
+    env.flushRaf(32);
+    const names = env.labelsEl.children.filter(el => el.className.includes('is-axis-name') && el.textContent);
+    ok('窄屏 XYZ 的三个轴名在画布内，右手系=' + rightHanded, names.length === 3 && names.every(el => {
+      const x = parseFloat(el.style.left), y = parseFloat(el.style.top);
+      return el.style.opacity === '1' && x >= el.offsetWidth / 2 && x <= 374 - el.offsetWidth / 2 &&
+        y >= el.offsetHeight / 2 && y <= 374 - el.offsetHeight / 2;
+    }), names.map(el => el.textContent + '=' + el.style.left + ',' + el.style.top).join(' '));
+  }
 }
 
 console.log(`${pass} passed, ${fails.length} failed`);

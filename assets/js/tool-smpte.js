@@ -18,7 +18,7 @@
     results: 'results', found: 'Found', noResults: 'No matches',
     noResultsHint: 'Try a designation such as 2110-10, or a keyword such as HDR, DCP, IMF.',
     idleTitle: 'Search the SMPTE document library',
-    idleHint: 'Every result opens the official entry on pub.smpte.org. Local PDFs are only used to build the full-text index.',
+    idleHint: 'Search document metadata. Open the official entry on pub.smpte.org for document details.',
     filters: 'Filters', clear: 'Clear', clearAll: 'Clear all',
     keyword: 'Keyword', keywordIndex: 'Keyword index',
     kwHint: 'Every term extracted from titles, definitions and abbreviations. Click one to list its documents.',
@@ -43,7 +43,7 @@
     kwHint: '从标题、定义与缩略语中抽取的全部词条。点击任一关键词列出相关文档。',
     browse: '目录', about: '说明', search: '检索',
     allStates: '全部状态', sort: '排序', relevance: '相关度', newest: '最新', designation: '编号',
-    scope: 'Scope', outline: '条款大纲', definitions: '术语定义', refs: '引用', citedBy: '被引用于',
+    scope: '适用范围（Scope）', outline: '条款大纲', definitions: '术语定义', refs: '引用', citedBy: '被引用于',
     official: '官方条目', family: '全部版本', copy: '复制引用', copied: '引用已复制',
     loading: '载入中…', page: '页',
     source: '来源', snapshot: '官方快照', built: '索引构建',
@@ -287,7 +287,6 @@
       facets = fac || {};
       meta = mt || {};
       buildExactMap();
-      renderHero();
       renderQuick();
       renderFoot();
       renderSide();
@@ -296,16 +295,6 @@
       applyUrl();
     } catch (err) {
       $('#sm-results').innerHTML = `<div class="sm-empty"><h3>${esc(T.loading)}</h3><p>${esc(String(err))}</p></div>`;
-    }
-  }
-
-  function renderHero() {
-    const side = $('#sm-hero-side');
-    if (side) {
-      side.innerHTML = `
-        <div class="sm-stat"><b>${fmt(meta.families || families.length)}</b><span>${EN ? 'documents' : '文档'}</span></div>
-        <div class="sm-stat"><b>${fmt(meta.versions || 0)}</b><span>${EN ? 'versions' : '版本'}</span></div>
-        <div class="sm-stat"><b>${esc((meta.snapshot_date || '').slice(5))}</b><span>${EN ? 'snapshot' : '官方快照'}</span></div>`;
     }
   }
 
@@ -560,7 +549,7 @@
     } else if (state.mode === 'search' && (state.q || hasFilters())) {
       count = `${esc(T.found)} <b>${fmt(state.results.length)}</b> ${esc(T.results)}`;
     } else {
-      count = `${fmt(families.length)} ${EN ? 'documents' : '部文档'} · ${fmt(meta.versions || 0)} ${EN ? 'versions' : '个版本'}`;
+      count = `${fmt(families.length)} ${EN ? 'document families' : '个文档系列'} · ${fmt(meta.versions || 0)} ${EN ? 'versions' : '个版本'}`;
     }
     bar.innerHTML = `
       <div class="sm-count">${count}</div>
@@ -696,7 +685,7 @@
       <div class="sm-cat-grid">${types.map(typeCard).join('')}</div>
       <section class="sm-home-block">
         <h3>${EN ? 'By topic' : '按主题'}</h3>
-        <p class="sm-home-hint">${EN ? 'Topics are assigned from titles, scopes and keywords; click one to filter.' : '主题按文档标题、Scope 与关键词归类；点击即可筛选。'}</p>
+        <p class="sm-home-hint">${EN ? 'Topics are assigned from titles, scopes and keywords; click one to filter.' : '主题按文档标题、适用范围与关键词归类；点击即可筛选。'}</p>
         <div class="sm-topic-chips">${topics}</div>
       </section>
       <section class="sm-home-block">
@@ -742,7 +731,7 @@
       const note = ($('#sm-q') && $('#sm-q').value.trim())
         ? (EN ? 'the search box applies to the Search tab only' : '搜索框仅在「检索」页生效')
         : '';
-      bar.innerHTML = `<div class="sm-count">${esc(T.browse)} · <b>${fmt(list.length)}</b> ${EN ? 'documents' : '部文档'}</div>
+      bar.innerHTML = `<div class="sm-count">${esc(T.browse)} · <b>${fmt(list.length)}</b> ${EN ? 'document families' : '个文档系列'}</div>
         <div class="sm-sort">${note || (hasFilters() ? esc(T.clearAll) : '—')}</div>`;
     }
   }
@@ -803,12 +792,12 @@
     $('#sm-more').hidden = true;
     if ($('#sm-toolbar')) $('#sm-toolbar').innerHTML = `<div class="sm-count">${esc(T.about)}</div>`;
     const rows = [
-      [EN ? 'Documents' : '文档族', fmt(meta.families)],
+      [EN ? 'Document families' : '文档系列', fmt(meta.families)],
       [EN ? 'Versions' : '版本', fmt(meta.versions)],
       [EN ? 'Locally mirrored' : '本地已镜像', fmt(meta.local_versions)],
       [EN ? 'Keyword entries' : '关键词条', fmt(meta.keywords)],
       [EN ? 'OCR processed' : 'OCR 处理', fmt(meta.ocr || 0)],
-      [EN ? 'Index scope' : '索引范围', EN ? 'Designation, title, scope, keywords' : '编号、标题、Scope、关键词'],
+      [EN ? 'Index scope' : '索引范围', EN ? 'Designation, title, scope, keywords' : '编号、标题、适用范围、关键词'],
       [EN ? 'Official snapshot' : '官方快照', esc(meta.snapshot_date || '')],
       [EN ? 'Index built' : '索引构建', esc(meta.built_at || '')],
       [EN ? 'Types' : '类型', Object.entries(meta.types || {}).map(([k, v]) => `${k} ${fmt(v)}`).join(' · ')],
@@ -831,12 +820,12 @@
       <h2>${EN ? 'Topics' : '主题'}</h2>
       <p>${EN
         ? 'Topics are assigned automatically from titles, scopes and keyword matches; one document can belong to several topics.'
-        : '主题按标题、Scope 与关键词自动归类，一篇文档可属于多个主题。'}</p>
+        : '主题按标题、适用范围与关键词自动归类，一篇文档可属于多个主题。'}</p>
       <table>${Object.entries(CAT).map(([k, v]) => `<tr><td><b>${esc(catLabel(k))}</b></td><td>${esc(catDesc(k))}</td></tr>`).join('')}</table>
       <h2>${EN ? 'How it is built' : '构建方式'}</h2>
       <ul>
         <li>${EN ? 'Titles, states, versions and official URLs are crawled from pub.smpte.org and cached as a snapshot.' : '标题、状态、版本与官方链接来自 pub.smpte.org 的快照抓取；'}</li>
-        <li>${EN ? 'Pagefind indexes only designations, titles, scopes and keywords; document bodies are not included.' : 'Pagefind 只索引编号、标题、Scope 与关键词，不包含标准正文；'}</li>
+        <li>${EN ? 'Pagefind indexes only designations, titles, scopes and keywords; document bodies are not included.' : 'Pagefind 只索引编号、标题、适用范围与关键词，不包含标准正文；'}</li>
         <li>${EN ? 'Results open the official entry; local files never leave this machine.' : '结果跳转官方条目；本地文件不进入站点、不对外提供。'}</li>
       </ul>
       <p class="sm-note">${EN ? 'SMPTE, the SMPTE logo and document texts are property of the Society of Motion Picture and Television Engineers. This is an independent research index.' : 'SMPTE 名称、标识与文档正文归 Society of Motion Picture and Television Engineers 所有；本页是独立的研究性索引。'}</p>

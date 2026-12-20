@@ -1,4 +1,7 @@
 +++
+sources = [
+  { title = "ICC: Three Component Color Encoding Registry", url = "https://registry.color.org/rgb-registry/bt2020" },
+]
 title = "Rec.2020 primaries (D65)"
 type = "colour"
 variant = "en"

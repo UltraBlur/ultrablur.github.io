@@ -32,6 +32,7 @@
   var pairBtn = $('ins-pair');
   var lbLabel = $('ins-lb-label');
   var lbIn = $('ins-lb');
+  var lbError = $('ins-lb-error');
   var rgbTitle = $('ins-rgb-title');
   var hueNum = $('ins-hue-num');
   var hexIn = $('ins-hex');
@@ -57,7 +58,7 @@
     outGamut: function (tag) {
       return en
         ? 'Current colour is outside the selected ' + tag + ' gamut. XYZ and Lab are kept; fit it or pick a new point.'
-        : '当前颜色超出所选 ' + tag + ' 色体。XYZ 与 Lab 保留；可执行贴合或重新选点。';
+        : '当前颜色超出所选 ' + tag + ' 色体积。已保留 XYZ 与 Lab 读数。请选择“贴合”或重新取色。';
     },
     outSrgb: en ? 'out of sRGB' : '超出 sRGB',
     outSrgbNote: function (tag) {
@@ -67,10 +68,9 @@
     },
     codeOut: en ? 'Code value is outside this curve’s domain — no colour submitted.'
                 : '码值超出该曲线的定义域，未提交颜色。',
-    blackInvalid: en ? 'Black level must be at least 0 and less than L_w.' : '黑位必须大于或等于 0，且小于 L_w。',
     linearLabel: function (tag) { return (en ? 'Linear ' : '线性 ') + tag; },
-    absLabel: en ? 'Luminance' : '绝对亮度',
-    sceneAbs: en ? 'Scene linear' : '场景线性'
+    absLabel: en ? 'Display-linear RGB components' : '显示线性 RGB 分量',
+    luminanceLabel: en ? 'Display luminance Y' : '显示亮度 Y'
   };
 
   /*
@@ -584,12 +584,9 @@
 
   function drawWheel(fast) {
     if (wgeo.key !== geoKey()) buildWheelGeom();
-    if (!wgeo.discAt) buildWheelDisc(DISC_FAST);
-    var scale = fast ? DISC_FAST : DISC_FULL;
-    if (wgeo.discKey !== discKey(scale)) {
-      if (fast) { cancelProgressive('disc'); discProgKey = ''; buildWheelDisc(scale); }
-      else buildWheelDiscProgressive(scale);
-    }
+    var fullKey = discKey(DISC_FULL);
+    if (wgeo.discKey !== fullKey && wgeo.discKey !== discKey(DISC_FAST)) buildWheelDisc(DISC_FAST);
+    if (!fast) buildWheelDiscProgressive(DISC_FULL);
     if (fast) scheduleRefine();
 
     var c2 = wctx;
@@ -696,12 +693,9 @@
   }
 
   function drawPlane(fast) {
-    if (!plane.at) buildPlane(PLANE_FAST);
-    var scale = fast ? PLANE_FAST : PLANE_FULL;
-    if (plane.key !== planeKey(scale)) {
-      if (fast) { cancelProgressive('plane'); planeProgKey = ''; buildPlane(scale); }
-      else buildPlaneProgressive(scale);
-    }
+    var fullKey = planeKey(PLANE_FULL);
+    if (plane.key !== fullKey && plane.key !== planeKey(PLANE_FAST)) buildPlane(PLANE_FAST);
+    if (!fast) buildPlaneProgressive(PLANE_FULL);
     if (fast) scheduleRefine();
     var c2 = pctx;
     c2.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -748,11 +742,35 @@
   }
 
   var mcDecs = { l: 2, c: 2 };
+  function axisNames(m) {
+    var names = m.axes[en ? 'en' : 'zh'];
+    return [names[0] + ' ' + m.cLabel, names[1] + ' ' + m.lLabel];
+  }
+
   function syncMeta() {
     var m = model();
+    var names = axisNames(m);
+    var sliceTitle = (m.axisSymbolsOnly ? [m.cLabel, m.lLabel] : names).join(' × ');
+    var wheelHint = en
+      ? 'Inside: hue and ' + names[0] + ' at the current ' + names[1] + '. The outer ring changes hue only.'
+      : '轮内在当前' + names[1] + '下改变色相与' + names[0] + '。外圈只改变色相。';
+    var planeHint = en
+      ? 'Drag to change ' + names[0] + ' and ' + names[1] + ' at the current hue.'
+      : '拖动可在当前色相下改变' + names[0] + '与' + names[1] + '。';
+    $('ins-slice-title').textContent = sliceTitle;
+    wheelCanvas.title = wheelHint;
+    wheelCanvas.setAttribute('aria-label', wheelHint);
+    planeCanvas.title = planeHint;
+    planeCanvas.setAttribute('aria-label', planeHint);
+    $('ins-wheel-legend-colour').textContent = en ? 'Colour at the current ' + names[1] : '彩色为当前' + names[1];
+    $('ins-wheel-legend-projection').textContent = en ? 'Grey: gamut projected across all ' + names[1] + ' values' : '灰色区域表示色域在' + names[1] + '全部取值上的投影';
+    $('ins-hue-label').textContent = m.hLabel;
     mcLabels[0].textContent = m.lLabel;
     mcLabels[1].textContent = m.cLabel;
-    mcLabels[2].textContent = m.hLabel || 'h';
+    mcLabels[2].textContent = m.hLabel;
+    mcIn[0].title = names[1];
+    mcIn[1].title = names[0];
+    mcIn[2].title = en ? 'Hue angle in degrees' : '色相角（度）';
     mcDecs.l = m.ranges.l[1] > 2 ? 2 : 3;
     mcDecs.c = m.ranges.c[1] > 2 ? 2 : 3;
     mcIn[0].step = m.ranges.l[1] > 2 ? '0.01' : '0.0001';
@@ -814,8 +832,8 @@
     } else if (t.kind !== 'scene' && !lwNeededByTransfer()) {
       /* 模型与曲线都不需要 L_w：控件已禁用，说明清楚它此刻只决定绝对亮度读数的比例 */
       bits.push(en
-        ? 'L_w is fixed at ' + state.lw + ' cd/m² for this combination — it only scales the absolute-luminance row.'
-        : '当前组合下 L_w 固定为 ' + state.lw + ' cd/m²：它只作绝对亮度读数的比例基准。');
+        ? 'Here L_w is fixed and only scales the absolute luminance readings.'
+        : '此时 L_w 固定，仅用于换算绝对亮度。');
     }
     return bits.join(' ');
   }
@@ -891,10 +909,25 @@
     drawPlane(fast);
     drawAxes();
     renderTable(state.xyz);
+    host.dataset.renderPreview = String(renderVersion);
+    if (wgeo.discKey === discKey(DISC_FULL) && plane.key === planeKey(PLANE_FULL)) {
+      host.dataset.renderComplete = host.dataset.renderPreview;
+    }
   }
 
-  var pending = false, pendingFast = false;
+  var pending = false, pendingFast = false, renderVersion = 1;
   function scheduleRender(fast) {
+    if (discProgKey && (fast || discProgKey !== discKey(DISC_FULL))) {
+      cancelProgressive('disc');
+      discProgKey = '';
+    }
+    if (planeProgKey && (fast || planeProgKey !== planeKey(PLANE_FULL))) {
+      cancelProgressive('plane');
+      planeProgKey = '';
+    }
+    renderVersion++;
+    delete host.dataset.renderPreview;
+    delete host.dataset.renderComplete;
     pendingFast = !!fast;
     if (pending) return;
     pending = true;
@@ -907,17 +940,28 @@
 
   function drawAxes() {
     var m = plane.m || model();
-    axes.textContent = m.cLabel + ' ' + fmtTick(plane.cR[0]) + '–' + fmtTick(plane.cR[1]) + ' · ' +
-      m.lLabel + ' ' + fmtTick(plane.lR[0]) + '–' + fmtTick(plane.lR[1]);
+    var names = axisNames(m);
+    axes.textContent = names[0] + ' ' + fmtTick(plane.cR[0]) + '–' + fmtTick(plane.cR[1]) + ' · ' +
+      names[1] + ' ' + fmtTick(plane.lR[0]) + '–' + fmtTick(plane.lR[1]);
   }
 
   /* ---------------- 读数表 ---------------- */
-  var ROW_LABEL = { hex: 'HEX / sRGB', lab: 'Lab', xyz: 'XYZ (D65)' };
-  var ROW_TAG = { jmh: 'L_w', jzch: 'L_w', jmhh: 'L_A = 100' };
+  var ROW_TAG = { jmh: 'L_w', jzch: 'L_w', jmhh: 'L_A = 100 cd/m²' };
 
-  function optionLabel(id) {
-    var el = modelSel.querySelector('option[value="' + id + '"]');
-    return el ? el.textContent : id;
+  function modelReading(id, xyz, decimals, tag, copySuffix) {
+    var m = P.models[id], p = m.fromXyz(xyz);
+    if (!p) return null;
+    var hsv = id === 'hsv';
+    var parts = [
+      [m.lLabel, f(p[2] * (hsv ? 100 : 1), decimals) + (hsv ? '%' : '')],
+      [m.cLabel, f(p[1] * (hsv ? 100 : 1), decimals) + (hsv ? '%' : '')],
+      [m.hLabel, f(p[0], 1) + '°']
+    ];
+    if (hsv) parts.unshift(parts.pop());
+    return {
+      id: id, label: m.label, parts: parts, tag: tag,
+      copy: m.label + ' · ' + parts.map(function (part) { return part.join(' '); }).join(' · ') + (copySuffix || '')
+    };
   }
 
   function readings(xyz) {
@@ -928,7 +972,6 @@
     var lin = P.linFromXyz(xyz);
     var out = [], hex = hexOf(srgb);
     var lab = P.labFromXyz(xyz);
-    var p;
     out.push({ id: 'hex', label: 'HEX / sRGB',
       parts: [['', hex], ['', srgb.map(function (v) { return Math.round(clamp01(v) * 255); }).join(' ')]],
       tag: outOfSrgb ? T.outSrgb : '',
@@ -950,46 +993,35 @@
         parts: [['R', f(abs[0], 2)], ['G', f(abs[1], 2)], ['B', f(abs[2], 2)]],
         tag: 'cd/m²',
         copy: abs.map(function (v) { return f(v, 2); }).join(', ') + ' cd/m²' });
+      var Y = f(P.luminanceFromLin(lin), 4);
+      out.push({ id: 'luminance', label: T.luminanceLabel, parts: [['', Y]], tag: 'cd/m²',
+        copy: 'Y ' + Y + ' cd/m²' });
     }
-    p = P.models.hsv.fromXyz(xyz);
-    if (p) out.push({ id: 'hsv', label: optionLabel('hsv') + (t.kind === 'scene' ? '' : ''),
-      parts: [['H', f(p[0], 1) + '°'], ['S', f(p[1] * 100, 1) + '%'], ['V', f(p[2] * 100, 1) + '%']],
-      tag: en ? 'encoded' : '编码',
-      copy: 'hsv(' + f(p[0], 1) + ', ' + f(p[1] * 100, 1) + '%, ' + f(p[2] * 100, 1) + '%) [' + g.tag + ' code]' });
-    p = P.models.lch.fromXyz(xyz);
-    out.push({ id: 'lch', label: optionLabel('lch'),
-      parts: [['L*', f(p[2], 2)], ['C*', f(p[1], 2)], ['h', f(p[0], 1) + '°']],
-      copy: 'lch(' + f(p[2], 2) + '% ' + f(p[1], 2) + ' ' + f(p[0], 1) + ')' });
-    p = P.models.oklch.fromXyz(xyz);
-    out.push({ id: 'oklch', label: optionLabel('oklch'),
-      parts: [['L', f(p[2], 3)], ['C', f(p[1], 3)], ['h', f(p[0], 1) + '°']],
-      copy: 'oklch(' + f(p[2], 3) + ' ' + f(p[1], 3) + ' ' + f(p[0], 1) + ')' });
-    p = P.models.jmh.fromXyz(xyz);
-    out.push({ id: 'jmh', label: optionLabel('jmh'),
-      parts: [['J', f(p[2], 1)], ['M', f(p[1], 1)], ['h', f(p[0], 1) + '°']],
-      copy: 'JMH(CAM02) J ' + f(p[2], 1) + ' M ' + f(p[1], 1) + ' h ' + f(p[0], 1) });
-    p = P.models.jmhh.fromXyz(xyz);
-    out.push({ id: 'jmhh', label: optionLabel('jmhh'),
-      parts: [['J', f(p[2], 1)], ['M', f(p[1], 1)], ['h', f(p[0], 1) + '°']],
-      copy: 'JMH(Hellwig) J ' + f(p[2], 1) + ' M ' + f(p[1], 1) + ' h ' + f(p[0], 1) });
-    p = P.models.jzch.fromXyz(xyz);
-    out.push({ id: 'jzch', label: optionLabel('jzch'),
-      parts: [['Jz', f(p[2], 3)], ['Cz', f(p[1], 3)], ['h', f(p[0], 1) + '°']],
-      copy: 'Jz ' + f(p[2], 3) + ' Cz ' + f(p[1], 3) + ' h ' + f(p[0], 1) });
-    out.push({ id: 'lab', label: ROW_LABEL.lab,
+    var hsv = modelReading('hsv', xyz, 1, en ? 'encoded' : '编码', ' [' + g.tag + ' · ' + transferShort(t) + ']');
+    if (hsv) out.push(hsv);
+    out.push(modelReading('lch', xyz, 2, 'D65', ' (D65)'));
+    var p = P.models.oklch.fromXyz(xyz);
+    var oklch = modelReading('oklch', xyz, 3);
+    oklch.copy = 'oklch(' + f(p[2], 3) + ' ' + f(p[1], 3) + ' ' + f(p[0], 1) + ')';
+    out.push(oklch, modelReading('jmh', xyz, 1), modelReading('jmhh', xyz, 1), modelReading('jzch', xyz, 3));
+    out.push({ id: 'lab', label: 'CIELAB (D65)', copyLabel: 'Lab (D65)',
       parts: [['L*', f(lab[0], 2)], ['a*', f(lab[1], 2)], ['b*', f(lab[2], 2)]],
-      copy: 'lab(' + f(lab[0], 2) + ' ' + f(lab[1], 2) + ' ' + f(lab[2], 2) + ')' });
-    out.push({ id: 'xyz', label: ROW_LABEL.xyz,
+      copy: 'CIELAB (D65) · L* ' + f(lab[0], 6) + ' · a* ' + f(lab[1], 6) + ' · b* ' + f(lab[2], 6) });
+    var matrixWhite = g.white || g.whiteXY.map(function (v) { return f(v, 4); }).join(', ');
+    var whiteLabel = en ? 'Matrix white point' : '原色矩阵白点';
+    out.push({ id: 'xyz', label: en ? 'Relative XYZ (reference white Y = 1)' : '相对 XYZ（参考白 Y = 1）',
       parts: [['X', f(xyz[0], 4)], ['Y', f(xyz[1], 4)], ['Z', f(xyz[2], 4)]],
-      copy: 'X ' + f(xyz[0], 4) + ' Y ' + f(xyz[1], 4) + ' Z ' + f(xyz[2], 4) });
+      copy: 'Relative XYZ (reference white Y = 1) · X ' + f(xyz[0], 6) + ' · Y ' + f(xyz[1], 6) + ' · Z ' + f(xyz[2], 6) });
+    out.push({ id: 'white', label: whiteLabel, parts: [['', matrixWhite]],
+      copy: whiteLabel + ' · ' + matrixWhite });
     return out;
   }
 
   /* 读数表三组：编码 / 模型 / CIE 与线性；组间加一条 2px 分隔 */
   var ROW_GROUP = {
-    hex: 0, code: 0, lin: 0, abs: 0,
+    hex: 0, code: 0, lin: 0, abs: 0, luminance: 0,
     hsv: 1, lch: 1, oklch: 1, jmh: 1, jmhh: 1, jzch: 1,
-    lab: 2, xyz: 2
+    lab: 2, xyz: 2, white: 2
   };
 
   function renderTable(xyz) {
@@ -998,6 +1030,7 @@
     rows.forEach(function (r) {
       var tr = document.createElement('tr');
       tr.className = 'c-ins-row';
+      tr.dataset.reading = r.id;
       var group = ROW_GROUP[r.id];
       if (prevGroup !== null && group !== prevGroup) tr.className += ' is-group-start';
       prevGroup = group;
@@ -1033,7 +1066,8 @@
       btn.type = 'button';
       btn.className = 'c-ins-copy';
       btn.setAttribute('data-copy', r.copy);
-      btn.setAttribute('aria-label', (en ? 'Copy ' : '复制 ') + r.label);
+      btn.title = (en ? 'Copy ' : '复制 ') + (r.copyLabel || r.label);
+      btn.setAttribute('aria-label', btn.title);
       btn.textContent = '\u2398';
       tdCopy.appendChild(btn);
       tr.appendChild(tdLabel);
@@ -1180,8 +1214,14 @@
       if (transferSel) transferSel.value = state.transferId;
       return false;
     }
+    if (!P.setTransfer(t, { lw: state.lw, lb: state.lb })) {
+      if (transferSel) transferSel.value = state.transferId;
+      showBlackError(t, state.lw);
+      return false;
+    }
     state.transferId = id;
-    P.setTransfer(t, { lw: state.lw, lb: state.lb });
+    if (transferSel) transferSel.value = id;
+    clearBlackError();
     syncCoords();
     scheduleRender();
     return true;
@@ -1194,13 +1234,7 @@
   if (pairBtn) {
     pairBtn.addEventListener('click', function () {
       var target = pairingFor(state.gamutKey);
-      if (!target || !transfersById[target]) return;
-      if (rejectCombo(P.gamut(), transfersById[target])) return;
-      state.transferId = target;
-      transferSel.value = target;
-      P.setTransfer(transfersById[target], { lw: state.lw, lb: state.lb });
-      syncCoords();
-      scheduleRender();
+      if (target) applyTransfer(target);
     });
   }
 
@@ -1229,7 +1263,7 @@
       var res = G.resolveSelection(P, state.model, { h: h, c: c, l: l, lockLightness: false });
       if (!res) { setStatus('warn', T.codeOut); return; }
       commitRes(res);
-      render(false);
+      scheduleRender(false);
     });
   });
 
@@ -1244,39 +1278,64 @@
     });
   }
 
+  function blackRange(t, lw) {
+    if (t.id === 'hlg') {
+      var max = window.HlgOotf.lbMaxForDisplay(lw);
+      return (en ? 'HLG tool range: 0–' : 'HLG 工具范围为 0–') + String(max) + ' cd/m²';
+    }
+    return (en ? 'Black level must be at least 0 and below ' : '黑位须大于或等于 0 且低于 ') + lw + ' cd/m²';
+  }
+
+  function showBlackError(t, lw, invalidInput) {
+    var range = blackRange(t, lw);
+    var retained = en ? 'Showing the last valid settings.' : '图表仍显示上一次有效设置。';
+    lbError.textContent = range + (en ? '. ' : '。') + retained;
+    lbError.hidden = false;
+    if (invalidInput) lbIn.setCustomValidity(range);
+  }
+
+  function clearBlackError() {
+    lbError.hidden = true;
+    lbIn.setCustomValidity('');
+  }
+
   function syncWhite() {
     var lw = parseFloat(lumSel.value) || 100;
-    if (state.lb >= lw || !P.setWhite(lw)) {
+    if (!P.setWhite(lw)) {
       lumSel.value = String(state.lw);
-      setStatus('warn', T.blackInvalid);
+      showBlackError(P.transfer(), lw);
       return false;
     }
     state.lw = lw;
+    clearBlackError();
     return true;
   }
   lumSel.addEventListener('change', function () {
     if (!syncWhite()) return;
-    if (transferSel) P.setTransfer(transfersById[state.transferId] || P.transfer(), { lw: state.lw, lb: state.lb });
     syncCoords();
     scheduleRender();
   });
 
   if (lbIn) {
     lbIn.addEventListener('input', function () {
-      var v = parseFloat(lbIn.value);
-      if (!isFinite(v) || !P.setBlack(v)) {
-        lbIn.setCustomValidity(T.blackInvalid);
-        setStatus('warn', T.blackInvalid);
+      var v = lbIn.valueAsNumber;
+      if (!P.setBlack(v)) {
+        showBlackError(P.transfer(), state.lw, true);
         return;
       }
-      lbIn.setCustomValidity('');
+      clearBlackError();
       state.lb = v;
       syncCoords();
       scheduleRender(false);
     });
-    lbIn.addEventListener('change', function () {
-      if (!lbIn.checkValidity()) { lbIn.value = String(state.lb); lbIn.setCustomValidity(''); setStatus('warn', T.blackInvalid); }
-    });
+    function restoreBlackInput() {
+      if (!Number.isFinite(lbIn.valueAsNumber) || !lbIn.checkValidity()) {
+        lbIn.value = String(state.lb);
+        lbIn.setCustomValidity('');
+      }
+    }
+    lbIn.addEventListener('change', restoreBlackInput);
+    lbIn.addEventListener('blur', restoreBlackInput);
   }
 
   /* ---------------- 初始化 ---------------- */

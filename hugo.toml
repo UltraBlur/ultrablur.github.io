@@ -26,10 +26,12 @@ pygmentsCodefences       = true
 [[params.mainMenu]]
     link = "/colour/"
     text = "colour"
+    description = "colour · 查阅色彩空间、原色和传递函数"
 
 [[params.mainMenu]]
     link = "/tools/"
     text = "tools"
+    description = "tools · 比较色域、曲线和颜色读数"
 
 # [[params.mainMenu]]
 #     link = "/posts/"

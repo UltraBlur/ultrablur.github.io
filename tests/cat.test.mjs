@@ -231,6 +231,58 @@ ok('XYZ→Lab：D65 白点', nearVec(C.xyzToLab(D65, D65), [100, 0, 0], 1e-9));
 ok('XYZ→Lab：缺省白点（D65）', nearVec(C.xyzToLab(D65), [100, 0, 0], 1e-9));
 ok('XYZ→Lab：D50 白点', nearVec(C.xyzToLab(D50, D50), [100, 0, 0], 1e-9));
 
+/* 13. 文案数字锚点、术语规范与沙盒 sRGB 矩阵白点一致性 */
+const rootDir = path.join(here, '..');
+const readRel = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+const cmf31 = JSON.parse(readRel('data/cmf.json')).sets.find((s) => s.id === 'cie1931-2');
+const i470 = 470 - 380;
+const xyz470 = [100 * cmf31.x[i470] / cmf31.y[i470], 100, 100 * cmf31.z[i470] / cmf31.y[i470]];
+const c02_470 = C.mulv(C.CATS.cat02, xyz470);
+const c16_470 = C.mulv(C.CATS.cat16, xyz470);
+const neg02_401 = cmf31.y.reduce((acc, yv, i) => {
+  if (!(yv > 0)) return acc;
+  const v = C.mulv(C.CATS.cat02, [100 * cmf31.x[i] / yv, 100, 100 * cmf31.z[i] / yv]);
+  return acc + (Math.min(v[0], v[1], v[2]) < 0 ? 1 : 0);
+}, 0);
+const neg02_321 = locus.reduce((acc, pt) => {
+  if (!(pt[1] > 0)) return acc;
+  const v = C.mulv(C.CATS.cat02, [100 * pt[0] / pt[1], 100, 100 * (1 - pt[0] - pt[1]) / pt[1]]);
+  return acc + (Math.min(v[0], v[1], v[2]) < 0 ? 1 : 0);
+}, 0);
+ok('CAT02 470 nm 数值与文案一致',
+  near(c02_470[0], -29.53, 0.01) && near(c02_470[1], 27.30, 0.01) && near(c02_470[2], 1393.81, 0.01));
+ok('CAT16 470 nm 数值与文案一致',
+  near(c16_470[0], 78.35, 0.01) && near(c16_470[1], 131.60, 0.01) && near(c16_470[2], 1353.41, 0.01));
+ok('CAT02 负响应波长计数（401 点 = 252，321 点 = 172）与 CAT16 页一致',
+  neg02_401 === 252 && neg02_321 === 172 &&
+  readRel('content/cat/cat16/index.md').includes('252') &&
+  readRel('content/cat/cat16/index.md').includes('172') &&
+  readRel('content/en/cat/cat16/index.md').includes('252') &&
+  readRel('content/en/cat/cat16/index.md').includes('172'));
+
+const vizSrc = readRel('assets/js/cat-viz.js');
+const srgbMatch = vizSrc.match(/var SRGB_TO_XYZ = \[([^\]]+)\]/);
+const srgbMat = srgbMatch ? srgbMatch[1].split(',').map((s) => parseFloat(s)) : null;
+const vizWhite = srgbMat ? C.mulv(srgbMat, [1, 1, 1]) : null;
+ok('cat-viz.js 的 SRGB_TO_XYZ 白点与 cat.js D65 一致', nearVec(vizWhite, D65, 1e-6),
+  vizWhite ? vizWhite.join(',') : 'missing');
+
+const catFilesToCheck = [
+  'content/cat/_index.md', 'content/cat/basis/index.md',
+  'content/en/cat/_index.md', 'content/en/cat/basis/index.md',
+  'layouts/colour/cat-index.html', 'layouts/colour/cat-single.html', 'layouts/partials/cat-walk.html',
+  ...SLUGS.map((s) => `content/cat/${s}/index.md`),
+  ...SLUGS.map((s) => `content/en/cat/${s}/index.md`)
+];
+const bannedHits = [];
+for (const rel of catFilesToCheck) {
+  const txt = readRel(rel);
+  if (/色适应程度|锥响应|配色函数|平均 1\.0、昏暗 0\.9、黑暗 0\.8|上方的实验室|laboratory above|式 D\.14|Eq\. D\.14/.test(txt)) {
+    bannedHits.push(rel);
+  }
+}
+ok('CAT 模板与中英页面无禁用术语、错误式号或反转方位词', bannedHits.length === 0, bannedHits.join(', '));
+
 if (fails.length) {
   console.error('✗ ' + fails.length + ' 项失败 / ' + (pass + fails.length) + ' 项');
   for (const f of fails) console.error('  - ' + f);

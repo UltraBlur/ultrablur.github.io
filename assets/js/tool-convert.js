@@ -171,7 +171,7 @@
       l.className = 'c-cvt-param';
       l.appendChild(document.createTextNode(T.lw + ' '));
       var i = document.createElement('input');
-      i.type = 'number'; i.min = '1'; i.step = '10'; i.value = String(cur.lw);
+      i.type = 'number'; i.min = '1'; i.step = 'any'; i.value = String(cur.lw);
       i.addEventListener('input', function () { cur.lw = parseFloat(i.value) || 100; run(); });
       l.appendChild(i);
       l.appendChild(document.createTextNode(' cd/m²'));
@@ -311,7 +311,7 @@
         var res = solve(row.rgb);
         row.rgb.forEach(function (v) { var td = document.createElement('td'); td.textContent = String(v); tr.appendChild(td); });
         var outTd = document.createElement('td');
-        if (!res.ok) { outTd.textContent = res.problems.map(function (p) { return p.text; }).join('；'); }
+        if (!res.ok) { outTd.textContent = res.problems.map(function (p) { return en && p.key === 'levels' ? 'Black level outside the range for this transfer function and peak white.' : p.text; }).join('；'); }
         else {
           outTd.textContent = res.out.packed.map(function (v) { return nf(v, dst.enc.mode === 'float' ? 6 : 1); }).join(', ');
           lastRows.push({ name: row.name, rgb: row.rgb, out: res.out.packed.slice(), flags: flagsOf(res, dst).map(function (f) { return f.text; }) });
@@ -357,7 +357,7 @@
       els.warn.textContent = res.problems.map(function (p) {
         if (p.key === 'mixedRef') return T.mixedRef;
         if (p.key === 'hlgGamut') return T.hlgbad;
-        return p.text;
+        return en && p.key === 'levels' ? 'Black level outside the range for this transfer function and peak white.' : p.text;
       }).join('；');
       els.outNorm.textContent = '-'; els.outPack.textContent = '-'; els.outXy.textContent = '-';
       renderTrace(res); renderFlags([]);

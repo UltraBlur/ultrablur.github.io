@@ -12,12 +12,25 @@
 {{ $catIndex := site.GetPage (printf "%scat" $prefix) }}
 {{ $inCat := and $catIndex (or (eq $current $catIndex.RelPermalink) (hasPrefix $current $catIndex.RelPermalink)) }}
 {{/* 各模块条目数：与下面实际渲染的链接数一一对应，供折叠时显示 */}}
-{{ $toolSlugs := slice "gamut-volume" "compare" "transfer" "inspector" "cmf" "smpte" "drt" }}
-{{ $toolsCount := 0 }}
-{{ with site.GetPage (printf "%stools" $prefix) }}{{ $toolsCount = add $toolsCount 1 }}{{ end }}
-{{ range $toolSlugs }}{{ if site.GetPage (printf "%stools/%s" $prefix .) }}{{ $toolsCount = add $toolsCount 1 }}{{ end }}{{ end }}
-{{/* 本地分支多出一个「色体积内部版」入口，计数要与实际渲染的链接数一致 */}}
-{{ if site.GetPage (printf "%sresearch/aces-drt" $prefix) }}{{ $toolsCount = add $toolsCount 1 }}{{ end }}
+{{/* 仅侧栏分组。分隔线随每组首个可见链接渲染，空组不占位置。 */}}
+{{ $toolSlugs := slice (slice "gamut-volume" "compare" "inspector") (slice "transfer" "drt") (slice "cmf") (slice "smpte") }}
+{{ $toolLinks := slice }}
+{{ with site.GetPage (printf "%stools" $prefix) }}
+  {{ $toolLinks = $toolLinks | append (dict "url" .RelPermalink "title" (cond $en "All tools" "全部工具")) }}
+{{ end }}
+{{ range $toolSlugs }}
+  {{ $first := true }}
+  {{ range . }}
+    {{ with site.GetPage (printf "%stools/%s" $prefix .) }}
+      {{ $toolLinks = $toolLinks | append (dict "url" .RelPermalink "title" .Title "first" $first) }}
+      {{ $first = false }}
+    {{ end }}
+  {{ end }}
+  {{ if and (in . "gamut-volume") (site.GetPage (printf "%sresearch/aces-drt" $prefix)) }}
+    {{ $url := cond $en "/internal/en/tools/gamut-volume/" "/internal/tools/gamut-volume/" }}
+    {{ $toolLinks = $toolLinks | append (dict "url" $url "title" (cond $en "Gamut volume (internal)" "色体积内部版") "first" $first) }}
+  {{ end }}
+{{ end }}
 {{ $researchCount := 0 }}
 {{ with site.GetPage (printf "%sresearch" $prefix) }}{{ $researchCount = add $researchCount 1 }}{{ end }}
 {{ range slice "davinci-drt" "baselight-drt" "aces13-drt" "aces-drt" "arri-k1s1-drt" "arri-alf2-drt" "arri-drt" }}{{ if site.GetPage (printf "%sresearch/%s" $prefix .) }}{{ $researchCount = add $researchCount 1 }}{{ end }}{{ end }}
@@ -77,22 +90,11 @@
       <div class="c-nav-mod{{ if $inTools }} is-here{{ end }}">
         <p class="c-nav-mod-head">
           <span class="c-nav-mod-title">{{ cond $en "Tools" "工具" }}</span>
-          <span class="c-nav-count">{{ $toolsCount }}</span>
+          <span class="c-nav-count">{{ len $toolLinks }}</span>
         </p>
         <ul>
-          {{ with site.GetPage (printf "%stools" $prefix) }}
-          <li><a href="{{ .RelPermalink }}"{{ if eq .RelPermalink $current }} class="is-current" aria-current="page"{{ end }}>{{ cond $en "All tools" "全部工具" }}</a></li>
-          {{ end }}
-          {{ range $toolSlugs }}
-          {{ with site.GetPage (printf "%stools/%s" $prefix .) }}
-          <li><a href="{{ .RelPermalink }}"{{ if eq .RelPermalink $current }} class="is-current" aria-current="page"{{ end }}>{{ .Title }}</a></li>
-          {{ end }}
-          {{ end }}
-          {{/* 内部版入口：只有本地分支（含内部页）才渲染。
-               高亮只认内部版自己的地址——公开页 /tools/gamut-volume/ 不再连带点亮这一条。 */}}
-          {{ if site.GetPage (printf "%sresearch/aces-drt" $prefix) }}
-          {{ $intVolUrl := cond $en "/internal/en/tools/gamut-volume/" "/internal/tools/gamut-volume/" }}
-          <li><a href="{{ $intVolUrl }}"{{ if eq $current $intVolUrl }} class="is-current" aria-current="page"{{ end }}>{{ cond $en "Gamut volume (internal)" "色体积内部版" }}</a></li>
+          {{ range $toolLinks }}
+          <li{{ if .first }} class="c-nav-break"{{ end }}><a href="{{ .url }}"{{ if eq $current .url }} class="is-current" aria-current="page"{{ end }}>{{ .title }}</a></li>
           {{ end }}
         </ul>
       </div>

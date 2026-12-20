@@ -11,7 +11,7 @@
       gridAB: 'ColorChecker 24 · 左上 {a} / 右下 {b}（角标 ΔE00）',
       gridPre: 'ColorChecker 24 · 左上 适应前 / 右下 A（角标 ΔE00）',
       mean: '24 色平均 ΔE00', detailHint: '悬停或点击任意色块，查看该色在 A、B 下的 XYZ、u\'v\' 与色差。',
-      uvTitle: 'CIE 1976 u\'v\' 均匀色度图', uvLegend: '实心点 = A · 空心圈 = B', uvLegendPre: '实心点 = 适应前 · 空心圈 = A', beforeLabel: '适应前', uvNote: '大跨度白点（如 A → D65）下把 B 切到 XYZ Scaling，红、蓝、紫方向的落点会相对 Bradford / CAT16 明显拉偏。',
+      uvTitle: 'CIE 1976 u\'v\' 均匀色度图', uvLegend: '实心点 = A · 空心圈 = B', uvLegendPre: '实心点 = 适应前 · 空心圈 = A', beforeLabel: '适应前', uvNote: 'A → D65 等大跨度白点下，XYZ Scaling 在红、蓝、紫方向的落点相对锥体空间变换明显偏离。',
       conesTitle: '有效锥体光谱灵敏度', main: '主变换（实线）', reference: '参考对比（虚线）',
       neg: '高亮负瓣（< 0 区域）', howToRead: '每条曲线由 CIE 1931 2° 光谱三刺激值经 M · [x̄, ȳ, z̄]ᵀ 计算并按各自峰值归一。锐化让峰更窄、重叠更小，也会在 450–510 nm 附近引入负瓣。',
       channelR: 'ρ(λ) 长波 / L', channelG: 'γ(λ) 中波 / M', channelB: 'β(λ) 短波 / S',
@@ -24,11 +24,11 @@
       zhaiTitle: '单步法 vs Zhai & Luo (2018) 两步法', sourceDb: '源 D_b', targetDd: '目标 D_d',
       singleLanding: '单步落点', zhaiLanding: 'Zhai 2018 落点', bi: '基线 E', sourceWhite: '源白 A', targetWhite: '目标白 D65',
       singleReadout: '单步（仅用 D_b）', zhaiReadout: 'Zhai 2018（D_b、D_d 经 E）', diff: '两者差 ΔE00', preDE: '适应前 → A 的 ΔE00',
-      sampleNote: '样品取源白 A 本身，观察白点在 u\'v\' 上的落点。', demoNote: '这里的 24 色块先由 D65 基准经 CAT16 反推到源白，再分别跑 CAT A 和 B；角标 ΔE00 只反映两种算法之间的预测差别，不代表相对实测的准确率。'
+      sampleNote: '样品取源白 A 本身，观察白点在 u\'v\' 上的落点。', demoNote: '24 色块由 D65 基准经 CAT16 反推至源白后分别执行 CAT A 与 B（各变换按等亮度白点归一、直接取滑块给定的适应度 D）；角标 ΔE00 仅反映两种变换之间的预测差异。'
     },
     en: {
       source: 'Source white', target: 'Target white', catA: 'CAT A (top left)', catB: 'CAT B (bottom right)',
-      adaptation: 'Degree D', modeLabel: 'Compare', modeAB: 'CAT A vs B', modePre: 'Before vs A',
+      adaptation: 'Degree of adaptation D', modeLabel: 'Compare', modeAB: 'CAT A vs B', modePre: 'Before vs A',
       gridAB: 'ColorChecker 24 · {a} top left / {b} bottom right (badge ΔE00)',
       gridPre: 'ColorChecker 24 · before top left / A bottom right (badge ΔE00)',
       mean: '24-patch mean ΔE00', detailHint: 'Hover or click a patch to read its XYZ, u\'v\' and colour difference under A and B.',
@@ -45,11 +45,12 @@
       zhaiTitle: 'One-step vs Zhai & Luo (2018) two-step', sourceDb: 'Source D_b', targetDd: 'Target D_d',
       singleLanding: 'one-step', zhaiLanding: 'Zhai 2018', bi: 'baseline E', sourceWhite: 'source A', targetWhite: 'target D65',
       singleReadout: 'one-step (D_b only)', zhaiReadout: 'Zhai 2018 (D_b, D_d via E)', diff: 'difference ΔE00', preDE: 'before → A ΔE00',
-      sampleNote: 'The sample is the source white A itself, so the chart shows where the white point lands in u\'v\'.', demoNote: 'The 24 patches are simulated from D65 to the source white via CAT16 before running CAT A and B; the ΔE00 badges show the difference between two predictions, not accuracy against measured data.'
+      sampleNote: 'The sample is the source white A itself, showing where the white point lands in u\'v\'.', demoNote: 'The 24 patches are simulated from D65 to the source white via CAT16 before running CAT A and B (using equal-luminance white normalisation and the slider degree D); ΔE00 badges show the difference between two predictions.'
     }
   };
 
-  /* ColorChecker 24 的常用 sRGB 8 bit 近似值（BabelColor 口径的公开表）。 */
+  /* ColorChecker 24 的常用 sRGB 8-bit 近似值（BabelColor 公开表）；
+     sRGB → XYZ 矩阵与站内 primaries-srgb-rec709 及 cat.js 的 D65 (0.3127, 0.3290) 口径一致。 */
   var CC24 = [
     ['Dark Skin', [115, 82, 68]], ['Light Skin', [194, 150, 130]], ['Blue Sky', [98, 122, 157]],
     ['Foliage', [87, 108, 67]], ['Blue Flower', [133, 128, 177]], ['Bluish Green', [103, 189, 170]],
@@ -60,16 +61,12 @@
     ['White 9.5', [243, 243, 242]], ['Neutral 8', [200, 200, 200]], ['Neutral 6.5', [160, 160, 160]],
     ['Neutral 5', [122, 122, 121]], ['Neutral 3.5', [85, 85, 85]], ['Black 2', [52, 52, 52]]
   ];
-  var SRGB_TO_XYZ = [0.4124564, 0.3575761, 0.1804375,
-    0.2126729, 0.7151522, 0.0721750,
-    0.0193339, 0.1191920, 0.9503041];
-  var XYZ_TO_SRGB = [3.2404542, -1.5371385, -0.4985314,
-    -0.9692660, 1.8760108, 0.0415560,
-    0.0556434, -0.2040259, 1.0572252];
+  var SRGB_TO_XYZ = [0.412390799266, 0.357584339384, 0.180480788402,
+    0.212639005872, 0.715168678768, 0.072192315361,
+    0.019330818716, 0.119194779795, 0.950532152250];
+  var XYZ_TO_SRGB = null;
 
   var store = null;
-  var activePickHandler = null;
-  var pickBound = false;
 
   function srgbToLin(c) {
     c /= 255;
@@ -80,6 +77,7 @@
     return Math.round((c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055) * 255);
   }
   function xyzToCss(XYZ, lib) {
+    if (!XYZ_TO_SRGB) XYZ_TO_SRGB = lib.inv3(SRGB_TO_XYZ);
     var rgb = lib.mulv(XYZ_TO_SRGB, XYZ);
     return 'rgb(' + linToSrgb(rgb[0]) + ',' + linToSrgb(rgb[1]) + ',' + linToSrgb(rgb[2]) + ')';
   }
@@ -426,24 +424,6 @@
       var patch = e.target.closest('.c-cat-patch');
       if (patch) setActive(Number(patch.getAttribute('data-idx')));
     });
-
-    /* 索引表里「设为 CAT A / CAT B」的快捷按钮；只在本组件存在时接管，避免重复注册。 */
-    activePickHandler = function (pick) {
-      if (!document.body.contains(el)) return;
-      var slug = pick.getAttribute('data-slug');
-      var which = pick.getAttribute('data-cat-pick');
-      if (which === 'a') { state.a = slug; selA.value = slug; }
-      else { state.b = slug; selB.value = slug; }
-      fullRender();
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    };
-    if (!pickBound) {
-      pickBound = true;
-      document.addEventListener('click', function (e) {
-        var pick = e.target.closest('[data-cat-pick]');
-        if (pick && activePickHandler) activePickHandler(pick);
-      });
-    }
 
     fullRender();
   }

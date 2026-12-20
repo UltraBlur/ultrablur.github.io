@@ -2,6 +2,7 @@
 title = "REDcolor 2 / REDlog Film"
 date = 2026-11-06T10:00:00+08:00
 draft = false
+intro = "REDcolor 2 定义原色，REDlog Film 对线性信号进行编码。"
 category = "Scene Referred"
 primaries = [[0.8974, 0.3308], [0.2960, 0.6846], [0.0998, -0.0230]]
 whitePoint = [0.31270, 0.32900]

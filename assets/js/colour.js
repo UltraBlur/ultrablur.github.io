@@ -9,7 +9,6 @@
 
   /* ============================ 工具 ============================ */
 
-  function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 
   function parseData(root) {
     var el = root.querySelector('script#colour-data') ||
@@ -27,7 +26,7 @@
     if (el) { try { d = JSON.parse(el.textContent) || {}; } catch (e) { d = {}; } }
     var fallback = {
       xStops: '相对 18% 灰的档位（stops）',
-      xEncoded: '码值（0–1）',
+      xEncoded: '码值',
       yLinear: '线性值',
       xNorm: '归一化码值（0–1）',
       xCode: '量化码值（{b}-bit，{m}）',
@@ -48,20 +47,6 @@
     var n = document.createElementNS('http://www.w3.org/2000/svg', name);
     if (attrs) for (var k in attrs) n.setAttribute(k, attrs[k]);
     return n;
-  }
-
-  /* CIE xy -> sRGB 8bit（Y 归一，gamma 近似 1/2.2） */
-  function xyToRgb(x, y) {
-    if (y <= 1e-4) return null;
-    var X = x / y, Y = 1, Z = (1 - x - y) / y;
-    var r = 3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z;
-    var g = -0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z;
-    var b = 0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z;
-    return [
-      Math.round(255 * Math.pow(clamp01(r), 1 / 2.2)),
-      Math.round(255 * Math.pow(clamp01(g), 1 / 2.2)),
-      Math.round(255 * Math.pow(clamp01(b), 1 / 2.2))
-    ];
   }
 
   /* 点是否在三角形内 */
@@ -149,9 +134,8 @@
           if (mask[o + 3] < 128) continue;
           var x = DOM.x0 + (xx + 0.5) / plot * (DOM.x1 - DOM.x0);
           var y = DOM.y1 - (yy + 0.5) / plot * (DOM.y1 - DOM.y0);
-          var rgb = xyToRgb(x, y);
+          var rgb = window.Chart2D.chromaticityToSrgb(x, y, 'xy');
           if (!rgb) continue;
-          var inside = inTriangle(x, y, prim[0], prim[1], prim[2]);
           out[o] = rgb[0]; out[o + 1] = rgb[1]; out[o + 2] = rgb[2];
           out[o + 3] = 64;
         }
@@ -596,7 +580,8 @@
     var M = { l: 62, b: 52, t: 16, r: 18 };
     var valid = [];
     var maxStop = 0;
-    var X0 = pts[0][0], X1 = pts[pts.length - 1][0], Y0 = 0;
+    var X0 = pts[0][0], X1 = pts[pts.length - 1][0];
+    var Y0 = Math.min(0, Math.floor(Math.min.apply(null, pts.map(function (p) { return p[1]; })) * 5) / 5);
     var Y1 = (data.yMax && data.yMax > 1) ? Number(data.yMax) : 1;
     var yStep = Y1 <= 1.2 ? 0.2 : Y1 / 5;
     var geo = null;
@@ -622,7 +607,7 @@
       for (i = Math.ceil(X0 / 4) * 4; i <= X1; i += 4) {
         grid.appendChild(svgEl('line', { x1: sx(i), y1: sy(Y0), x2: sx(i), y2: sy(Y1) }));
       }
-      for (i = 0; i <= Y1 + 1e-6; i += yStep) {
+      for (i = Y0; i <= Y1 + 1e-6; i += yStep) {
         grid.appendChild(svgEl('line', { x1: sx(X0), y1: sy(i), x2: sx(X1), y2: sy(i) }));
       }
       svg.appendChild(grid);
@@ -673,7 +658,7 @@
         t.textContent = i > 0 ? '+' + i : String(i);
         axis.appendChild(t);
       }
-      for (i = 0; i <= Y1 + 1e-6; i += yStep) {
+      for (i = Y0; i <= Y1 + 1e-6; i += yStep) {
         axis.appendChild(svgEl('line', { x1: sx(X0) - 4, y1: sy(i), x2: sx(X0), y2: sy(i) }));
         var t2 = svgEl('text', { x: sx(X0) - 9, y: sy(i) + 4, 'text-anchor': 'end' });
         t2.textContent = Y1 <= 1.2 ? i.toFixed(1) : String(Math.round(i * 100) / 100);
@@ -729,7 +714,7 @@
 
       tip.innerHTML =
         '<span class="c-tip-row"><span class="c-tip-k">' + UI.tipStops + '</span>' +
-        (best[0] > 0 ? '+' : '') + best[0].toFixed(1) + ' stops</span>' +
+        (best[0] > 0 ? '+' : '') + Number(best[0].toFixed(3)) + ' stops</span>' +
         '<span class="c-tip-row"><span class="c-tip-k">' + UI.tipLinear + '</span>' +
         (0.18 * Math.pow(2, best[0])).toFixed(4) + '</span>' +
         '<span class="c-tip-row"><span class="c-tip-k">' + UI.tipEncoded + '</span>' + best[1].toFixed(4) + '</span>';
@@ -859,6 +844,33 @@
     var M = { l: 66, b: 46, t: 16, r: 18 };
     var geo = null;
 
+    var en = fig.closest('[data-lang]').dataset.lang === 'en';
+    var warning = document.createElement('p');
+    warning.setAttribute('role', 'status');
+    warning.hidden = true;
+    fig.insertBefore(warning, chart);
+
+    // Preserve the last valid plot while the user is editing either endpoint.
+    function validateLevels(p) {
+      var badWhite = !lwInput.disabled && !(lwInput.valueAsNumber >= 1 && lwInput.valueAsNumber <= 10000);
+      var max = Number(lbInput.max);
+      if (p.type === 'hlg') max = Math.min(max, OOTF.lbMax(p.lw));
+      var badBlack = !lbInput.disabled && !badWhite &&
+        (!window.DisplayLevels.validLevels(p.type, p.lw, lbInput.valueAsNumber) || lbInput.valueAsNumber > max);
+      var message = '';
+      if (badWhite) message = en ? 'Peak white must be 1–10,000 cd/m².' : '峰值白须在 1–10 000 cd/m² 之间。';
+      if (badBlack) {
+        var bound = max >= p.lw ? '< ' + p.lw : '≤ ' + (Math.floor(max * 100) / 100);
+        message = '0 ≤ Lb ' + bound + ' cd/m²';
+      }
+      lwInput.setCustomValidity(badWhite ? message : '');
+      lbInput.setCustomValidity(badBlack ? message : '');
+      warning.hidden = !message;
+      warning.textContent = message ? message + (en ? ' Plot unchanged.' : ' 图表未更新。') : '';
+      if (message) hide();
+      return !message;
+    }
+
     /* 量化范围：以 8 / 10 / 12 bit 的常见定义给出 */
     var RANGES = {
       full: { 8: [0, 255], 10: [0, 1023], 12: [0, 4095] },
@@ -888,7 +900,7 @@
     }
 
     /* HLG（BT.2100）：逆 OETF → OOTF 的中性轴退化式 L = L_w·E^γ。
-       γ 随峰值白变化（表 5 注 5f）；L_B > 0 时先做表 5 注 5g 的 β 信号偏移，
+       γ 随峰值白变化（表 5 注 5f）；L_B > 0 时先做表 5 HLG Reference EOTF 栏的 β 信号偏移，
        L_B = 0 时 β = 0，与无抬升版本逐位相同。公式本体在 hlg-ootf.js。 */
     function hlgEotf(v, lw, lb) {
       return OOTF.eotf(v, lw, lb);
@@ -902,12 +914,7 @@
         var r = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
         return lw * r;
       }
-      if (type === 'bt1886') {
-        var g = 2.4;
-        var a = Math.pow(Math.pow(lw, 1 / g) - Math.pow(lb, 1 / g), g);
-        var b = Math.pow(lb, 1 / g) / (Math.pow(lw, 1 / g) - Math.pow(lb, 1 / g));
-        return a * Math.pow(Math.max(v + b, 0), g);
-      }
+      if (type === 'bt1886') return window.DisplayLevels.bt1886(v, lw, lb);
       /* 纯幂函数：custom 用输入的 γ，其余查 EOTF_GAMMA */
       var power = type === 'custom' ? gam : (EOTF_GAMMA[type] || 2.2);
       return lw * Math.pow(Math.max(v, 0), power);
@@ -934,6 +941,7 @@
 
     function draw() {
       var p = params();
+      if (!warning.hidden) return;
       var W = chart.clientWidth;
       if (W < 220) return;
       var plotW = W - M.l - M.r;
@@ -1116,6 +1124,7 @@
     }
 
     function onMove(ev) {
+      if (!warning.hidden) return;
       if (!geo) return;
       var box = chart.getBoundingClientRect();
       var px = ev.clientX - box.left, py = ev.clientY - box.top;
@@ -1169,7 +1178,8 @@
         familyBox.disabled = !isHlg;
       }
       if (hlgGroup) hlgGroup.hidden = !isHlg;
-      if (hlgReadout) hlgReadout.hidden = !isHlg;
+      var valid = validateLevels(p);
+      if (hlgReadout) hlgReadout.hidden = !isHlg || !valid;
       if (isHlg && hlgGammaOut) hlgGammaOut.textContent = OOTF.gamma(p.lw).toFixed(2);
       if (hlgBetaWrap) {
         var showBeta = isHlg && !familyOn && p.lb > 0;

@@ -141,14 +141,24 @@ export class Session {
   }
 
   async goto(url, { timeout = 45000 } = {}) {
-    const loaded = new Promise((resolve) => {
-      const off = this.conn.on((msg) => {
-        if (msg.sessionId === this.id && msg.method === 'Page.loadEventFired') { off(); resolve('load'); }
+    let off;
+    let timer;
+    try {
+      const loaded = new Promise((resolve) => {
+        off = this.conn.on((msg) => {
+          if (msg.sessionId === this.id && msg.method === 'Page.loadEventFired') resolve('load');
+        });
+        timer = setTimeout(() => resolve('timeout'), timeout);
       });
-      setTimeout(() => { off(); resolve('timeout'); }, timeout);
-    });
-    await this.send('Page.navigate', { url });
-    await loaded;
+      const navigation = this.send('Page.navigate', { url }).then(({ errorText }) => {
+        if (errorText) throw new Error('页面导航失败：' + errorText);
+        return loaded;
+      });
+      return await Promise.race([navigation, loaded.then((state) => state === 'timeout' ? state : navigation)]);
+    } finally {
+      clearTimeout(timer);
+      off();
+    }
   }
 
   async eval(expression, { awaitPromise = false } = {}) {

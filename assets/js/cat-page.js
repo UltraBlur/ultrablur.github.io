@@ -1,4 +1,4 @@
-/* 色适应条目页的白点推导区：源白 / 目标白 / D 三个控件，实时重算等效矩阵与白点校验。
+/* 色适应条目页的白点推导区：源白 / 目标白 / 适应度 D 三个控件，实时重算等效矩阵与白点校验。
    矩阵与白点算术全部走 js/lib/cat.js，页面不重复一份公式。 */
 (function () {
   'use strict';
@@ -6,19 +6,19 @@
   var TEXT = {
     zh: {
       source: '源白', target: '目标白', adaptation: '适应度 D',
-      matrix: '等效矩阵（M⁻¹ · diag(D_R, D_G, D_B) · M）',
+      matrix: '等效矩阵 M⁻¹ · diag(D_R, D_G, D_B) · M',
       scale: 'XYZ（Y = 100）',
       white: '白点',
-      partial: 'D < 1 是不完全适应：白点不会精确落到目标白，单步式也不具备双向对称。要看严格对称的两步法，用 Zhai & Luo (2018)。',
+      partial: 'D < 1 为单步不完全适应：源白不会落到目标白，且交换源与目标不对称；严格可逆的两步法见「基本问题」页 Zhai & Luo (2018)。',
       error: '与目标白的最大 XYZ 分量差（Y = 100）'
     },
     en: {
-      source: 'Source white', target: 'Target white', adaptation: 'Degree D',
-      matrix: 'Equivalent matrix (M⁻¹ · diag(D_R, D_G, D_B) · M)',
+      source: 'Source white', target: 'Target white', adaptation: 'Degree of adaptation D',
+      matrix: 'Equivalent matrix M⁻¹ · diag(D_R, D_G, D_B) · M',
       scale: 'XYZ (Y = 100)',
       white: 'white',
-      partial: 'D < 1 is incomplete adaptation: the white does not land exactly on the target, and the one-step form is not symmetric under swapping source and target. For the symmetric two-step form, use Zhai & Luo (2018).',
-      error: 'Max XYZ component diff from target white (Y = 100)'
+      partial: 'D < 1 is one-step incomplete adaptation: the source white does not land on the target white, and swapping source and target is not symmetric; see Zhai & Luo (2018) on Basic problems for the reversible two-step form.',
+      error: 'Max XYZ component difference from target white (Y = 100)'
     }
   };
 

@@ -6,15 +6,13 @@ type = "colour"
 layout = "cat-single"
 variant = "en"
 ref = "von-kries"
-intro = "The coefficient law: XYZ into cone responses, one scale factor per channel, so the source white lands on the target white."
+intro = "Modern implementation of the von Kries coefficient law in the Hunt–Pointer–Estevez (HPE) physiological cone space."
 sources = [
-  { title = "von Kries, J. (1902). Festschrift der Albrecht-Ludwigs-Universität." },
+  { title = "von Kries, J. (1902). Chromatic adaptation. In Festschrift der Albrecht-Ludwigs-Universität." },
   { title = "Hunt, R. W. G. (2004). The Reproduction of Colour (6th ed.). Wiley." }
 ]
 +++
 
-## The coefficient law and its modern form
+von Kries (1902) postulated independent gain scaling across the three cone mechanisms; because neither CIE XYZ nor modern cone fundamentals existed at the time, contemporary colour science typically pairs "classical von Kries adaptation" with the HPE cone matrix.
 
-In 1902 von Kries proposed the coefficient law: multiply each cone response by a factor so the source white aligns with the target white. Neither CIE XYZ nor modern cone fundamentals existed in 1902; the XYZ → HPE matrix shown above is a modern implementation.
-
-The HPE matrix comes in two normalisations: the one on this page maps D65 close to (1, 1, 1) (1.000004 / 1.000002 / 0.999995 with this site's four-decimal xy); the CIECAM02 set (CIE 15:2018 Equation D.9) has [0, 0, 1] as its third row. In theory they differ only by a constant per row (about 1.0270 / 0.9847 / 0.9182) and the coefficient law is invariant to row scaling, so both give virtually identical adapted results (differing only slightly from matrix rounding).
+Two row normalisations of HPE are common: the matrix on this page normalises D65 to `(1, 1, 1)` (`1.000004, 1.000002, 0.999995` with this site's four-decimal `xy`), whereas the CIECAM02 form (CIE 15:2018 Equation D.9) normalises to equal-energy `E` with `[0, 0, 1]` in the third row. Because `M⁻¹ · diag(R_wr/R_w, …) · M` is invariant to per-row constant scaling of `M`, the two HPE matrices produce identical adaptation up to matrix-rounding residuals.

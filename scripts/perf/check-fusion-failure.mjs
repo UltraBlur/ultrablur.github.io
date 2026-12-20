@@ -340,6 +340,23 @@ try {
       })()`);
       await waitState(s, "window.fusionStates()[0] === 'ready'");
       ok('回切默认不重新下载', ic.state.log.length === after48, `${after48} → ${ic.state.log.length}`);
+      /* PQ 高峰值只支持 A=9。切换档位时，显示值和取数计划必须同时回到 100。 */
+      const changed = await s.eval(`(function () {
+        function select(re, value) {
+          var field = fusionField(fusionItem(), re);
+          if (!field || field.disabled) return false;
+          field.value = value;
+          if (field.value !== value) return false;
+          field.dispatchEvent(new Event('change', { bubbles: true }));
+          return true;
+        }
+        return select(/Output Gamma|输出 Gamma/, 'pq2100') &&
+          select(/Display Peak|显示峰值/, '203') && select(/Adaptation/, '18');
+      })()`);
+      await waitState(s, "window.fusionStates()[0] === 'ready'");
+      ok('PQ 高峰值切换 Adaptation 后按 100 nits 加载', changed &&
+        await s.eval("fusionField(fusionItem(), /Display Peak|显示峰值/).value === '100'") &&
+        ic.count(/\/adaptGrid\//) === 1 && ic.count(/\/outCodeA\//) === 1, ic.state.log);
     } finally {
       ic.off();
       await s.send('Fetch.disable').catch(() => {});

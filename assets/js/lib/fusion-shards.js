@@ -72,10 +72,13 @@
     var c = normalise(cfg);
     var gid = c.gamma;
     var base = 'outCode/' + gid;
-    if (!shardUrl(manifest, base)) return [];
+    /* 先按实测范围决定要读的表，URL 缺失交给 plan 报错。 */
+    if (!has(manifest, 'outCode', gid)) return [];
     var ids = [base];
-    function add(id) { if (id && shardUrl(manifest, id) && ids.indexOf(id) < 0) ids.push(id); }
+    function add(id) { if (ids.indexOf(id) < 0) ids.push(id); }
 
+    if (!has(manifest, 'gammas', gid + '|' + c.src) ||
+        (c.adapt !== 9 && !has(manifest, 'adaptGrid', gid + '|' + c.src + '|' + c.adapt))) return ids;
     if (c.w203) {
       if (c.dst !== 100 || c.adapt !== 9) return [];
       add(c.src === 1000 ? 'outCode203/' + gid : 'outCode203S/' + c.src);
@@ -118,13 +121,7 @@
     var ids = outShards(manifest, c).slice();
     if (tone && ids.indexOf(tone) < 0) ids.push(tone);
 
-    var missing = [];
-    if (tone && !shardUrl(manifest, tone)) missing.push(tone);
-    /* 基准表 outCode 是 outCodeAt 的守卫：原表有这个 gamma 却没有基准分片，
-       是清单缺项，不能悄悄当成「回退到标准编码」。 */
-    if (has(manifest, 'outCode', gid) && !shardUrl(manifest, 'outCode/' + gid)) {
-      missing.push('outCode/' + gid);
-    }
+    var missing = ids.filter(function (id) { return !shardUrl(manifest, id); });
     return { ids: ids, missing: missing, unsupported: !tone, key: key };
   }
 
@@ -139,13 +136,34 @@
     var key = c.gamma + '|' + c.src;
     var pqAny = (manifest && manifest.has && manifest.has.dstPQOut) || [];
     return {
-      adapt: has(manifest, 'adaptGrid', key),
+      adapt: ((manifest && manifest.has && manifest.has.adaptGrid) || []).some(function (k) {
+        return k.indexOf(key + '|') === 0;
+      }),
       dst: has(manifest, 'dstGrid', key + '|48'),
       w203: has(manifest, 'w203', key),
       pqOut: c.gamma === 'pq2100' && c.adapt === 9 && !c.w203 &&
         (c.outGamma === 'pq2100' || c.outGamma === 'pq') &&
         pqAny.some(function (k) { return k.indexOf(c.gamma + '|' + c.src + '|') === 0; })
     };
+  }
+
+  /* 路径前缀由分片 ID 决定；其余维度由源表生成。整片通过后才能写入共享表。 */
+  function validate(manifest, id, payload) {
+    var path = id.split(/[\/|]/);
+    var shape = manifest.shapes && manifest.shapes[path[0]];
+    if (!shape || !shape.length) return false;
+    var dims = path.map(function (k) { return [k]; }).concat(shape);
+    function matches(node, level) {
+      var keys = dims[level];
+      if (typeof keys === 'number') {
+        return Array.isArray(node) && node.length === keys && node.every(Number.isFinite);
+      }
+      return !!node && typeof node === 'object' && !Array.isArray(node) &&
+        Object.keys(node).length === keys.length && keys.every(function (k) {
+          return Object.prototype.hasOwnProperty.call(node, k) && matches(node[k], level + 1);
+        });
+    }
+    return matches(payload, 0);
   }
 
   /* 分片 → 原结构：按原表的嵌套层级合并，数组是叶子 */
@@ -171,6 +189,7 @@
     needed: needed,
     plan: plan,
     support: support,
+    validate: validate,
     merge: merge
   };
 });

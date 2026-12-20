@@ -457,15 +457,9 @@
     };
   }
 
+  var coverageNote = note ? note.textContent.trim() : '';
   function pointerNote() {
-    if (curDiag === DIAG_UV) {
-      return isEn
-        ? "Pointer's Gamut: real surface colours (CIE 1931 2° observer, CIE illuminant C) projected onto CIE 1976 u′v′; data after Pointer (1980)."
-        : "Pointer's Gamut：CIE 1931 2° 观察者、CIE C 光源下的表面色在 CIE 1976 u′v′ 上的投影；数据来自 Pointer (1980)。";
-    }
-    return isEn
-      ? "Pointer's Gamut: real surface colours (CIE 1931 2° observer, CIE illuminant C) projected onto xy; data after Pointer (1980)."
-      : "Pointer's Gamut：CIE 1931 2° 观察者、CIE C 光源下的表面色在 xy 上的投影；数据来自 Pointer (1980)。";
+    return (curDiag === DIAG_UV ? 'CIE 1976 u′v′' : 'CIE 1931 xy') + ' · ' + coverageNote;
   }
 
   function backgroundNote() {
@@ -627,12 +621,12 @@
       if (showPtr) {
         var cov = pointerCoverage(pair[0], ptrHull);
         var td = document.createElement('td');
-        td.textContent = pct(cov.ofPointer);
+        td.textContent = isEn ? pct(cov.ofPointer) + ' of Pointer area' : '占 Pointer 面积 ' + pct(cov.ofPointer);
         var sub2 = document.createElement('span');
         sub2.className = 'c-cmp-sub';
         sub2.textContent = isEn
-          ? ' (' + pct(cov.inside) + ' inside)'
-          : '（自身 ' + pct(cov.inside) + ' 在内）';
+          ? pct(cov.inside) + ' of gamut area inside Pointer'
+          : '色域面积中 ' + pct(cov.inside) + ' 位于 Pointer 内';
         td.appendChild(sub2);
         tr.appendChild(td);
       }

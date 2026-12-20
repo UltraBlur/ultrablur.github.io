@@ -37,7 +37,9 @@
     var table = {};        /* 已合并的表（可能是部分） */
     var promises = {};     /* shard id -> 进行中的 Promise（只用于去重） */
     var done = {};         /* shard id -> true（已取回、已校验、已合并） */
-    var curves = {};       /* curve id -> { status, version, error, removed, timer, cfg } */
+    var curves = {};
+    var failed = {};       /* 失败后重试时绕过可能损坏的 HTTP 缓存 */
+    var pending = new Map();   /* 一轮内每条曲线只保留最后的计划 */
 
     function shardUrl(id) {
       return (manifest && manifest.shards && manifest.shards[id]) || null;
@@ -47,7 +49,7 @@
       var st = curves[id];
       if (!st) {
         st = curves[id] = {
-          status: 'idle', version: 0, error: null, removed: false, timer: null, cfg: null
+          status: 'idle', version: 0, error: null, removed: false
         };
       }
       return st;
@@ -67,18 +69,22 @@
       var url = shardUrl(id);
       if (!url) return Promise.reject(new Error('missing shard ' + id));
       if (!fetchImpl) return Promise.reject(new Error('fetch unavailable'));
-      var p = fetchImpl(url, { credentials: 'same-origin' }).then(function (r) {
+      var p = Promise.resolve().then(function () {
+        return fetchImpl(url, { credentials: 'same-origin', cache: failed[id] ? 'reload' : 'default' });
+      }).then(function (r) {
         if (!r || !r.ok) throw new Error('shard ' + id + ' HTTP ' + (r ? r.status : '?'));
         return r.json();
       }).then(function (payload) {
-        if (!payload || typeof payload !== 'object') {
-          throw new Error('shard ' + id + ' is not a JSON object');
+        if (!FSH.validate(manifest, id, payload)) {
+          throw new Error('shard ' + id + ' has invalid data');
         }
         FSH.merge(table, payload);
+        delete failed[id];
         done[id] = true;
       });
       promises[id] = p;
-      p.catch(function () { delete promises[id]; });
+      function release() { delete promises[id]; }
+      p.then(release, function () { failed[id] = true; release(); });
       return p;
     }
 
@@ -94,7 +100,8 @@
 
     function ensure(id, cfg) {
       var st = stateOf(id);
-      st.cfg = cfg;
+      pending.delete(id);
+      var version = ++st.version;
       if (st.removed) return;
       if (!manifest || !FSH) {
         setStatus(st, id, 'error', new Error('fusion manifest missing'));
@@ -110,33 +117,31 @@
         setStatus(st, id, 'ready', null);
         return;
       }
-      if (st.status !== 'loading') setStatus(st, id, 'loading', null);
+      // 在途请求可能在下一轮定时器前失败，订阅时就要记住对应的 Promise。
+      var joined = need.map(function (key) { return promises[key]; });
 
-      /* 同一轮事件里连着改两项时只取最后那一组；版本号负责丢弃迟到的旧响应。 */
-      var version = st.version;
-      if (st.timer) clearTimeout(st.timer);
-      st.timer = setTimeout(function () {
-        st.timer = null;
-        if (st.removed || st.version !== version) return;
-        var now = plan(st.cfg);
-        var missing = now.ids.filter(function (x) { return !done[x]; });
-        if (!missing.length) {
+      /* 同一批订阅者先全部挂到共享请求上，再处理结果，包括立即拒绝的请求。 */
+      if (!pending.size) setTimeout(flush, 0);
+      pending.set(id, function () {
+        var requests = need.map(function (key, i) { return joined[i] || load(key); });
+        Promise.all(requests).then(function () {
           if (!st.removed && st.version === version) setStatus(st, id, 'ready', null);
-          return;
-        }
-        Promise.all(missing.map(load)).then(function () {
-          if (st.removed || st.version !== version) return;
-          setStatus(st, id, 'ready', null);
         }, function (err) {
-          if (st.removed || st.version !== version) return;
-          setStatus(st, id, 'error', err || new Error('shard failed'));
+          if (!st.removed && st.version === version) setStatus(st, id, 'error', err || new Error('shard failed'));
         });
-      }, 0);
+      });
+      setStatus(st, id, 'loading', null);
+    }
+
+    function flush() {
+      pending.forEach(function (start) { start(); });
+      pending.clear();
     }
 
     /** 配置变化：换版本、回 idle。下一次 ensure 会重新算需要的分片。 */
     function invalidate(id) {
       var st = stateOf(id);
+      pending.delete(id);
       st.version++;
       st.error = null;
       st.status = 'idle';
@@ -144,11 +149,6 @@
 
     /** 用户点重试：同样换版本，并立刻进入 loading（不等重绘）。 */
     function retry(id, cfg) {
-      var st = stateOf(id);
-      if (st.timer) { clearTimeout(st.timer); st.timer = null; }
-      st.version++;
-      st.error = null;
-      st.status = 'idle';
       ensure(id, cfg);
     }
 
@@ -157,7 +157,7 @@
       var st = curves[id];
       if (!st) return;
       st.removed = true;
-      if (st.timer) { clearTimeout(st.timer); st.timer = null; }
+      pending.delete(id);
       delete curves[id];
     }
 

@@ -1,0 +1,21 @@
+{{- $slug := path.Base .Page.File.Dir -}}
+{{- $en := eq .Page.Params.variant "en" -}}
+{{- $bt709 := eq $slug "tf-bt709" -}}
+{{- $alpha := cond $bt709 "1.099" "1.09929682680944" -}}
+{{- $beta := cond $bt709 "0.018" "0.018053968510807" -}}
+{{- $curve := index hugo.Data.curves $slug -}}
+<h2>{{ if $en }}Does doubling exposure double the code value?{{ else }}曝光翻倍，码值也会翻倍吗？{{ end }}</h2>
+<p>{{ if $en }}Start at zero stops on the graph. We use a linear input of 0.18 for 18% grey. Moving one stop to the right doubles the input to 0.36.{{ else }}从图中横轴的 0 档开始。本图约定 18% 灰的线性输入为 0.18。向右移一档，线性输入翻倍至 0.36。{{ end }}</p>
+<p>{{ if $en }}First convert the exposure in stops to the linear input <i>L</i>. Then use the appropriate branch below to calculate the normalised signal <i>V</i>.{{ else }}先从曝光档位算出线性输入 <i>L</i>，再按下式选取对应的分段，求出归一化信号 <i>V</i>。{{ end }}</p>
+<ul>
+  <li>0 ≤ L &lt; {{ $beta }} &emsp; V = 4.5L</li>
+  <li>{{ $beta }} ≤ L ≤ 1 &emsp; V = {{ $alpha }} × L<sup>0.45</sup> − {{ strings.TrimPrefix "1" $alpha | printf "0%s" }}</li>
+</ul>
+{{ if not $bt709 }}<p>{{ if $en }}The coefficients shown here preserve continuity at the join to the precision given. BT.2020 also lists rounded coefficients for 10-bit and 12-bit systems.{{ else }}这里使用的系数使两段在所示精度下平滑衔接。BT.2020 还列出了用于 10-bit 和 12-bit 系统的近似系数。{{ end }}</p>{{ end }}
+<table>
+  <thead><tr><th>{{ cond $en "Stops" "档位" }}</th><th>{{ cond $en "Linear input L" "线性输入 L" }}</th><th>{{ cond $en "Normalised signal V" "归一化信号 V" }}</th></tr></thead>
+  <tbody>{{ range $curve }}{{ $s := index . 0 }}{{ if in (slice -6 -5 0 1) (int $s) }}{{ if eq (float $s) (float (int $s)) }}
+    <tr><td>{{ if gt $s 0 }}+{{ end }}{{ $s }}</td><td>{{ mul 0.18 (math.Pow 2 $s) }}</td><td>{{ printf "%.4f" (float (index . 1)) }}</td></tr>
+  {{ end }}{{ end }}{{ end }}</tbody>
+</table>
+<p>{{ if $en }}The table rounds the signal to four decimal places. From −6 to −5 stops, both samples are in the linear branch, so the signal doubles. From 0 to +1 stop, both are in the power branch and the signal grows more slowly. To convert the result to an integer code value, specify the bit depth and signal range.{{ else }}表中信号保留四位小数。从 −6 档到 −5 档，两个输入都在线性段，信号也翻倍。从 0 档到 +1 档，两个输入都在幂函数段，信号的增幅小于一倍。若要换算为整数码值，还需指定位深和量化范围。{{ end }}</p>

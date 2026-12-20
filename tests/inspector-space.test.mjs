@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 globalThis.AcesJMh = require('../assets/js/lib/aces-jmh.js');
 const C = require('../assets/js/lib/colour-codec.js');
+const HLG = require('../assets/js/lib/hlg-ootf.js');
 const P = require('../assets/js/colour-polar.js');
 const G = require('../assets/js/colour-wheel-geom.js');
 
@@ -175,6 +176,33 @@ const hB = P.linearRgbFromCode([0.6, 0.5, 0.5]);
 ok(Math.abs(hA[1] - hB[1]) > 1e-6 && Math.abs(hA[2] - hB[2]) > 1e-6,
   'HLG：改 R 码值同时改变 G、B 线性值（通道耦合，不能逐通道套标量函数）');
 
+/* HLG 的有效黑位必须贯穿正变换、逆变换和读数。 */
+P.setTransfer(byId.hlg, { lw: 100, lb: 10 });
+ok(!P.setWhite(48), 'HLG：降低白位时拒绝超限黑位');
+ok(!P.setTransfer(byId.hlg, { lw: 48, lb: 10 }), 'HLG：批量提交拒绝超限黑位');
+close(P.transferParams().lw, 100, 0, 'HLG：非法提交保留上一组有效参数');
+const limit48 = HLG.lbMax(48);
+P.setTransfer(byId.hlg, { lw: 48, lb: limit48 });
+ok(!P.setBlack(limit48 + 0.001), 'HLG：拒绝超出工具约束的黑位');
+for (const code of [[0, 0, 0], [1, 1, 1], [0.5, 0.5, 0.5], [0.65, 0.45, 0.2]]) {
+  const lin = P.linearRgbFromCode(code);
+  const roundtrip = P.codeRgbFromLinear(lin);
+  ok(roundtrip.every((v, i) => Math.abs(v - code[i]) < 1e-8), 'HLG 非零黑位往返 ' + code.join(','));
+  const abs = P.absFromLin(lin);
+  HLG.decode(code, 48, limit48).forEach((v, i) =>
+    close(abs[i], v, 1e-8, 'HLG 绝对 RGB 读数与解码一致 ' + code.join(',') + '/' + i));
+}
+close(P.luminanceFromLin([0, 0, 0]), limit48, 1e-8, 'HLG：显示黑位 Y 等于设定黑位');
+
+P.setGamut('primaries-srgb-rec709');
+P.setTransfer(byId.srgb, { lw: 100, lb: 0 });
+close(P.luminanceFromLin([1, 0, 0]), 21.2639, 1e-4, 'sRGB 红色显示 Y（cd/m²）');
+close(P.luminanceFromLin([1, 1, 1]), 100, 1e-8, 'sRGB 满白显示 Y（cd/m²）');
+P.setTransfer(byId.bt1886, { lw: 100, lb: 1 });
+close(P.luminanceFromLin([0, 0, 0]), 1, 1e-8, 'BT.1886 显示 Y 不重复叠加黑位');
+P.setTransfer(byId['scene-lin'], { lw: 100, lb: 0 });
+ok(P.luminanceFromLin([1, 1, 1]) === null, '场景线性没有绝对显示 Y');
+
 /* ---------- 5. 解耦：同一 XYZ 换曲线，几何不变、码值变 ---------- */
 P.setGamut('primaries-srgb-rec709');
 P.setTransfer(byId.srgb, { lw: 100, lb: 0 });
@@ -243,6 +271,8 @@ spaces.forEach((s) => {
   if (!xy) return;
   close(xy[0], s.white[0], 2e-3, s.slug + ' 矩阵白点 x = 资料页 whitePoint');
   close(xy[1], s.white[1], 2e-3, s.slug + ' 矩阵白点 y = 资料页 whitePoint');
+  P.setGamut(s.slug);
+  close(P.xyzFromLin([1, 1, 1])[1], 1, 1e-5, s.slug + ' 矩阵参考白 Y 归一到 1');
 });
 /* 显式矩形的白点：P3-DCI 与 P3-D65 原色相同、白点不同，不能合并 */
 ok(P.WHITE_POINTS['P3-DCI'][0] !== P.WHITE_POINTS.D65[0], 'P3-DCI 白点与 D65 不同');

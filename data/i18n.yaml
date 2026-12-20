@@ -9,27 +9,26 @@ zh:
   displayGamut: 原色
   displayTf: 传递函数
   film: 胶片
-  filmNote: 密度域的编码与近似，不是色彩空间；四条仍在重写。
+  filmNote: 密度域编码与近似用于胶片换算。标记为施工中的条目仍在修订。
   aces: ACES
   working: 工作空间
   transferHeading: 传递函数
   rowCurve: 曲线
-  rowPoints: 黑点 / 白点（10-bit 码值）
-  rowE0: 线性 0 → 编码
-  rowE18: 18% 灰 → 编码
-  rowE1: 线性 1.0 → 编码
+  rowE0: 线性 0
+  rowE18: 18% 灰（0.18）
+  rowE1: 线性 1.0
   encHeading: 编码：convertFromLinear
   decHeading: 解码：convertToLinear
   matrixHeading: RGB → XYZ 矩阵
   matricesHeading: 矩阵
   sourcesHeading: 来源
   figGamut: 图 1：%s — CIE 1931 xy。
-  figCurve1: 图 1：%s 编码曲线，L = 0.18 × 2^stops。
-  figCurve2: 图 2：%s 编码曲线，L = 0.18 × 2^stops。
+  figCurve1: 图 1：%s 编码曲线。横轴为相对 18%% 灰的档位，L = 0.18 × 2^stops。曲线在绘图区外仍可能有定义。
+  figCurve2: 图 2：%s 编码曲线。横轴为相对 18%% 灰的档位，L = 0.18 × 2^stops。曲线在绘图区外仍可能有定义。
   figEotf: 图 2：显示传递函数（EOTF）。横轴可切换归一化码值与按位深/范围换算的量化码值，纵轴为亮度（cd/m²）。原色与传递函数相互独立，可切换对照。
   figEotfSolo: 图 1：显示传递函数（EOTF）。横轴可切换归一化码值与按位深/范围换算的量化码值，纵轴为亮度（cd/m²）。
   labelGamut: "%s，CIE 1931 xy 色度图"
-  labelCurve: "%s 编码曲线，横轴为相对 18% 灰的档位，纵轴为编码值"
+  labelCurve: "%s 编码曲线，横轴为相对 18%% 灰的档位，纵轴为码值"
   labelEotf: "%s 显示传递函数：横轴为码值，纵轴为亮度（cd/m²）"
   tf: 传递函数
   peakWhite: 峰值白
@@ -41,17 +40,18 @@ zh:
   optNorm: 归一化码值
   optCode: 量化码值
   optSrgb: sRGB（分段）
+  optPurePower: 纯幂函数 γ
   optCustom: 自定义 γ
   customGamma: γ 值
   yAxisTitle: 纵轴
   hlgGamma: 系统伽马
   hlgBeta: 黑位 β
   hlgFamily: 多峰值对比（100 / 400 / 1000 / 2000 / 4000 cd/m²）
-  hlgFamilyNote: 多峰值对比的各条曲线固定 L_B = 0，只比较峰值白对系统伽马的影响。
+  hlgFamilyNote: 多峰值对比的各条曲线固定 L_B = 0，可比较曲线形状与峰值白。
   optRelLw: 相对亮度（L / L_w）
   optAbsCd: 绝对亮度（cd/m²）
   note5f: BT.2100 表 5 注 5f
-  note5g: BT.2100 表 5 注 5g
+  hlgReferenceEotf: BT.2100-3 表 5，HLG 参考 EOTF 栏
   eiHeading: 曝光指数（EI）
   hint: 表格可横向滚动。
   jump: 英文
@@ -72,27 +72,26 @@ en:
   displayGamut: Primaries
   displayTf: Transfer functions
   film: Film
-  filmNote: Density-domain encodings and approximations, not colour spaces; all four are being rewritten.
+  filmNote: Density-domain encodings and approximations for film conversion. Entries marked WIP are still being revised.
   aces: ACES
   working: Working spaces
   transferHeading: Transfer function
   rowCurve: Curve
-  rowPoints: Black / white point (10-bit code values)
-  rowE0: Linear 0 → code
-  rowE18: 18% grey → code
-  rowE1: Linear 1.0 → code
+  rowE0: Linear 0
+  rowE18: 18% grey (0.18)
+  rowE1: Linear 1.0
   encHeading: "Encoding: convertFromLinear"
   decHeading: "Decoding: convertToLinear"
   matrixHeading: RGB → XYZ matrix
   matricesHeading: Matrices
   sourcesHeading: Sources
   figGamut: "Fig. 1: %s — CIE 1931 xy."
-  figCurve1: "Fig. 1: %s encoding curve, L = 0.18 × 2^stops."
-  figCurve2: "Fig. 2: %s encoding curve, L = 0.18 × 2^stops."
+  figCurve1: "Fig. 1: %s encoding curve. Horizontal axis shows stops relative to 18%% grey, L = 0.18 × 2^stops. The curve may also be defined outside the plotted range."
+  figCurve2: "Fig. 2: %s encoding curve. Horizontal axis shows stops relative to 18%% grey, L = 0.18 × 2^stops. The curve may also be defined outside the plotted range."
   figEotf: "Fig. 2: Display transfer function (EOTF). The horizontal axis can show the normalised code value or a quantised code value derived from bit depth and range; the vertical axis is luminance (cd/m²). Primaries and transfer function are independent and can be compared side by side."
   figEotfSolo: "Fig. 1: Display transfer function (EOTF). The horizontal axis can show the normalised code value or a quantised code value derived from bit depth and range; the vertical axis is luminance (cd/m²)."
   labelGamut: "%s, CIE 1931 xy chromaticity diagram"
-  labelCurve: "%s encoding curve, stops relative to 18% grey against encoded value"
+  labelCurve: "%s encoding curve, horizontal axis: stops relative to 18%% grey, vertical axis: code value"
   labelEotf: "%s display transfer function: code value against luminance (cd/m²)"
   tf: Transfer function
   peakWhite: Peak white
@@ -104,17 +103,18 @@ en:
   optNorm: Normalised code
   optCode: Quantised code
   optSrgb: sRGB (piecewise)
+  optPurePower: Pure power γ
   optCustom: Custom γ
   customGamma: γ value
   yAxisTitle: Vertical axis
   hlgGamma: System gamma
   hlgBeta: Black-level β
   hlgFamily: Compare peak whites (100 / 400 / 1000 / 2000 / 4000 cd/m²)
-  hlgFamilyNote: Family curves fix L_B = 0 and compare only how peak white changes the system gamma.
+  hlgFamilyNote: All comparison curves fix L_B = 0 so you can compare curve shapes and peak whites.
   optRelLw: Relative (L / L_w)
   optAbsCd: Absolute (cd/m²)
   note5f: BT.2100 Table 5, Note 5f
-  note5g: BT.2100 Table 5, Note 5g
+  hlgReferenceEotf: BT.2100-3 Table 5, HLG Reference EOTF column
   eiHeading: Exposure index (EI)
   hint: Scroll the table horizontally.
   jump: 中文

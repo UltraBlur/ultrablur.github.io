@@ -37,6 +37,8 @@ function close(name, got, want, tol, rel) {
 /* ---------------- 1. 采样曲线对照 ---------------- */
 /* slug → 曲线 id，以及该曲线的相对亮度标尺（PQ 绝对 10000 cd/m²，HLG 用 1000 白） */
 const MAP = {
+  'tf-bt709': ['bt709-oetf'],
+  'tf-bt2020': ['bt2020-oetf'],
   'apple-log': ['apple-log'],
   'arri-logc4': ['arri-logc4'],
   'arri-logc3': ['arri-logc3'],
@@ -71,13 +73,9 @@ const MAP = {
 const PARAMS = { hlg: { lw: 1000, lb: 0 }, 'cinity-log': { lw: 1 } };
 const SCALE = { pq: 10000, hlg: 1000 };
 
-/* 三个移动端条目（Apple Log 2 / OPPO O-Log / OPPO O-Log 2）的采样网格是重采样的
-   （0.12425 档步长，其余曲目是 0.125），最大码差 4.8e-4；18% 锚点与官方公式一致。
-   Log C V3 的采样曲线取自 FilmLight .flspace 常数（e=5.3676533, f=0.0926363），
-   而 data/logcEI.yaml 记的是 ARRI 附录常数（e=5.367655, f=0.092809），两者暗部码值
-   相差约 1.7e-4；这里以 ARRI 附录为准（它在 cut 处 C⁰ 连续，见断言 3）。 */
-const RESAMPLED = { 'apple-log2': 1, 'oppo-log': 1, 'oppo-log2': 1 };
-const codeTol = (slug) => (slug === 'arri-logc3' ? 2e-4 : RESAMPLED[slug] ? 1e-3 : 1e-4);
+/* Log C V3 采样与 ARRI 附录的线性段常数略有不同。重新生成的曲线保留六位小数。 */
+const sampled = new Set(['tf-bt709', 'tf-bt2020', 'apple-log2', 'oppo-log', 'oppo-log2']);
+const codeTol = (slug) => sampled.has(slug) ? 5.01e-7 : slug === 'arri-logc3' ? 2e-4 : 1e-4;
 
 for (const [slug, [tfId]] of Object.entries(MAP)) {
   const tf = TA.instantiate(tfId, PARAMS[tfId] || {});
@@ -86,6 +84,10 @@ for (const [slug, [tfId]] of Object.entries(MAP)) {
   const cv = curves[slug];
   ok('采样数据存在：' + slug, Array.isArray(cv) && cv.length > 100, cv && cv.length);
   if (!Array.isArray(cv)) continue;
+  if (sampled.has(slug)) {
+    const grey = cv.find(([stop]) => stop === 0);
+    ok(slug + ' 含准确零档样本', grey && Math.abs(grey[1] - tf.encode(0.18)) <= codeTol(slug));
+  }
   let maxDiff = 0, at = null;
   for (const [stops, code] of cv) {
     const want = (SCALE[tfId] || 1) * 0.18 * Math.pow(2, stops);
@@ -101,15 +103,15 @@ for (const [slug, [tfId]] of Object.entries(MAP)) {
     'maxΔ ' + maxDiff.toExponential(2) + ' @ ' + JSON.stringify(at));
 }
 
-/* tf-bt709 / tf-bt2020 的采样数据本身是错的（2026-11-28 记录的已知缺陷：
-   两条曲线相同且是纯幂 1/2.4，不是分段 OETF）。这里不拿它当基准，
-   改为对官方 OETF 的锚点值断言。 */
+/* 独立于采样数据，检查两份规范的线性段、18% 灰和加一档样本。 */
 const bt709 = TA.instantiate('bt709-oetf');
 const bt2020 = TA.instantiate('bt2020-oetf');
-close('BT.709 OETF：18% 灰 = 0.4090', bt709.encode(0.18), 0.4090, 5e-4);
-close('BT.709 OETF：线性段 0.018 以下斜率 4.5', bt709.encode(0.018), 0.081, 5e-4);
+close('BT.709 OETF：18% 灰 = 0.4090', bt709.encode(0.18), 0.409007729, 1e-9);
+close('BT.709 OETF：线性段', bt709.encode(0.01), 0.045, 1e-12);
+close('BT.2020 OETF：线性段', bt2020.encode(0.01), 0.045, 1e-12);
+close('BT.709 OETF：+1 档', bt709.encode(0.36), 0.594959008, 1e-9);
 close('BT.709 OETF：0.081 处解码回 0.018', bt709.decode(0.081), 0.018, 5e-4);
-close('BT.2020 OETF：18% 灰 = 0.4086', bt2020.encode(0.18), 0.4086, 5e-4);
+close('BT.2020 OETF：18% 灰 = 0.408848', bt2020.encode(0.18), 0.408848109, 1e-9);
 close('BT.2020 OETF：0.0812 处解码回 β', bt2020.decode(0.081242858298635), 0.018053968510807, 5e-4);
 
 /* ---------------- 2. 往返 ---------------- */

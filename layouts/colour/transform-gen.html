@@ -36,8 +36,8 @@
       ) }}
       <header class="c-hero"><h1>{{ .Title }}</h1></header>
       <p class="c-intro">{{ cond $en
-        "Generate a colour space conversion as a self-contained CTL or DCTL file, or as a FilmLight .fltransform. The pipeline is fixed: input decode (non-linear to linear), a 3x3 colour space and CAT matrix, output encode (linear to non-linear). No tone mapping and no gamut mapping; the optional clamp is off by default. Every transfer function is the official analytic formula — no sampled tables."
-        "把色彩空间转换生成为自包含的 CTL / DCTL 文件，或 FilmLight .fltransform。管线固定：输入解码（非线性 → 线性）→ 3×3 色域 + 白点适应矩阵 → 输出编码（线性 → 非线性）。不做 tone mapping，也不做色域压缩；可选限幅默认关闭。所有传递函数都用官方解析公式，不用采样表。" }}</p>
+        "Generate a CTL, DCTL or FilmLight .fltransform conversion. The pipeline decodes the input, applies a 3×3 colour space and chromatic adaptation matrix, then encodes the output. Cross-reference conversion requires rendering, which this pipeline does not provide. Tone Mapping and gamut mapping are excluded. Optional clamp is off by default."
+        "生成 CTL、DCTL 或 FilmLight .fltransform 转换文件。先解码输入，再应用 3×3 色彩空间与色适应矩阵，最后编码输出。跨参考体系需要渲染变换，本管线不提供。此处不做 Tone Mapping 或色域压缩，可选限幅默认关闭。" }}</p>
 
       <div class="c-cvt c-tgen" data-tgen>
         <div class="c-tgen-bar">
@@ -47,8 +47,8 @@
             <button type="button" data-fmt="fltransform">FilmLight (.fltransform)</button>
           </div>
           <span class="c-tgen-note c-tgen-fltnote" hidden>{{ cond $en
-            "FilmLight output is a function-type .fltransform: InSpace / OutSpace name the .flspace in use, so check those names against your Baselight installation."
-            "FilmLight 输出是 function 型 .fltransform：InSpace / OutSpace 写的是实际使用的 .flspace 名称，请在 Baselight 环境里核对。" }}</span>
+            "After exporting a .fltransform file, check the InSpace and OutSpace names in Baselight."
+            "导出 .fltransform 文件后，请在 Baselight 中核对 InSpace 和 OutSpace 的空间名称。" }}</span>
         </div>
 
         <div class="c-cvt-cols c-tgen-cols">
@@ -140,8 +140,8 @@
             </select>
           </label>
           <span class="c-cvt-scope">{{ cond $en
-            "Same-reference conversion only. Scene to display needs a rendering transform, which this tool does not provide; crossing the two systems is allowed but warned."
-            "只做同一参考体系内的换算。场景参考 ↔ 显示参考需要渲染变换，本工具不做；跨体系仍可生成，但会给出告警。" }}</span>
+            "Within one reference system, the matrix converts between RGB spaces. Cross-reference generation is available with a warning and does not include rendering."
+            "同一参考体系内可用矩阵转换 RGB 空间。跨体系仍可生成代码，系统会提示需要渲染变换，生成文件不包含该步骤。" }}</span>
         </div>
 
         <p class="c-cvt-warn c-tgen-warn" hidden></p>
@@ -159,7 +159,7 @@
               <tbody></tbody>
             </table>
             <p class="c-tgen-samplenote">{{ cond $en
-              "Values are computed with the same registry that emits the code, so the preview and the exported file cannot drift."
+              "The preview uses the same function definitions as code generation. Verify the exported file in your host application."
               "数值由发射代码的同一套公式算出，预览与导出文件不会漂移。" }}</p>
           </div>
         </div>

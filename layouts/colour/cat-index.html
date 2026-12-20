@@ -10,7 +10,6 @@
 {{ define "section_content" }}
 {{ $en := eq .Params.variant "en" }}
 {{ $lang := cond $en "en" "zh" }}
-{{ $prefix := cond $en "/en/" "/" }}
 {{ $vd := partial "cat-viz-data.html" (dict "en" $en) }}
 <div class="c-page c-page--wide" data-lang="{{ $lang }}">
   <div class="c-layout">
@@ -24,10 +23,7 @@
       <header class="c-hero"><h1>{{ .Title }}</h1></header>
       <div class="c-prose">{{ .Content }}</div>
 
-      <h2>{{ cond $en "Laboratory" "交互实验室" }}</h2>
-      <p class="c-hint">{{ cond $en
-        "Pick two transforms and a pair of white points; the patches and the vectors update together. Everything runs in the browser — no colour data leaves the page."
-        "任选两条变换与一对白点，色块与位移矢量同步更新。全部在浏览器里算，不上传任何颜色数据。" }}</p>
+      <h2>{{ cond $en "Compare chromatic adaptation transforms" "比较两种色适应变换" }}</h2>
       <script type="application/json" id="cat-viz-data">{{ dict
         "lang" $vd.lang
         "cats" $vd.cats

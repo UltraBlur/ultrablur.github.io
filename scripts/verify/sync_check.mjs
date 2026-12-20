@@ -113,7 +113,7 @@ if (gammaZh.includes('纯幂数值对照') || gammaEn.includes('Pure-power compa
   console.log('  – 跳过纯幂码差文案：页面已移除该段');
 }
 
-/* 变换代码生成器：格式数、页面与模板的一致性、.flspace 名称来源 */
+/* 变换代码生成器：格式数、页面与模板的一致性、工具数据边界 */
 const tgenTpl = read('layouts/colour/transform-gen.html');
 const tgenFmt = new Set([...tgenTpl.matchAll(/data-fmt="([a-z]+)"/g)].map((m) => m[1]));
 expect('变换代码生成器支持三种格式', tgenFmt.size === 3 && ['ctl', 'dctl', 'fltransform'].every((f) => tgenFmt.has(f)),
@@ -123,7 +123,7 @@ for (const p of ['content/tools/transform-gen/index.md', 'content/en/tools/trans
   expect(`变换代码生成器入口页已下线：${p}`, /^draft\s*=\s*true/m.test(t) && /^layout\s*=\s*"transform-gen"/m.test(t));
 }
 expect('工具索引不列出未完成的变换代码生成器', !/dict "slug" "transform-gen"/.test(toolsIndex));
-expect('tool-spaces 透传 sourceSpace（.fltransform 命名用）', /"sourceSpace"/.test(read('layouts/partials/tool-spaces.html')));
+expect('工具空间数据不携带来源文件名', !/sourceSpace|flspace/i.test(read('layouts/partials/tool-spaces.html')));
 expect('变换代码生成器未接进侧栏', !/\$toolSlugs\s*:=.*"transform-gen"/.test(read('layouts/partials/colour-nav.html')));
 
 /* CMF 预览器：观察者数、显示基材数都从 data/ 算，描述不许写死另一份 */
@@ -183,8 +183,8 @@ expect('CMF 页面用 CmfDatasetIndex 做检索', /CmfDatasetIndex/.test(cmfJs))
 
 const ptr = readJSON('data/pointerGamut.json');
 const munsell = readJSON('data/munsellRenotation.json');
-expect('Pointer 实测点数与描述一致', ptr.lch?.length === 576 && toolsIndex.includes('576'), `data ${ptr.lch?.length}`);
-expect('Munsell 色片数与描述一致', munsell.count === 2734 && toolsIndex.includes('2734'), `data ${munsell.count}`);
+expect('Pointer 边界格点数与描述一致', ptr.lch?.length === 576 && toolsIndex.includes('hugo.Data.pointerGamut.lch'), `data ${ptr.lch?.length}`);
+expect('Munsell 色片数与描述一致', munsell.count === 2734 && toolsIndex.includes('hugo.Data.munsellRenotation.count'), `data ${munsell.count}`);
 
 /* 白点预设表：色体积面板与色域比对面板各写一份，数值必须一致 */
 const whitePresets = (src) => {
@@ -441,8 +441,8 @@ const smpteJs = read('assets/js/tool-smpte.js');
 expect('SMPTE 页面从 meta.json 取数', smpte.includes('os.ReadFile "static/smpte/data/meta.json"'));
 expect('SMPTE 页面不再硬编码 905', !/<b>905<\/b>/.test(smpte));
 expect('SMPTE 页面不再硬编码 1,234', !/<b>1,234<\/b>/.test(smpte));
-expect('SMPTE 页面快照日期来自 meta', smpte.includes('substr $meta.snapshot_date 5'));
-expect('工具页 SMPTE 描述从 meta 取数', toolsIndex.includes('$sm.families'));
+expect('SMPTE 页面快照日期来自 meta', smpte.includes('{{ $meta.snapshot_date }}') && !smpteJs.includes('#sm-hero-side'));
+expect('工具页 SMPTE 参数从 meta 取数', toolsIndex.includes('$sm.families'));
 expect('SMPTE 文案不再使用「全文检索」', !/全文检索/.test(smpte) && !/全文检索/.test(smpteJs));
 expect('SMPTE 搜索占位不再说「正文」', !/正文或关键词/.test(smpte));
 
@@ -497,12 +497,12 @@ if (fs.existsSync(path.join(root, 'data/davinci-fusion-single-node.json')) && fs
 // ---------------------------------------------------------------------------
 // 5. 构建产物检查
 // ---------------------------------------------------------------------------
-function walkHtml(dir, out) {
+function walkTextAssets(dir, out) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (e.name === 'internal') continue; // 内部密文页不在公开一致性范围内
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) walkHtml(p, out);
-    else if (e.name.endsWith('.html')) out.push(p);
+    if (e.isDirectory()) walkTextAssets(p, out);
+    else if (/\.(?:html|js|mjs|json|xml|css|txt|map)$/i.test(e.name)) out.push(p);
   }
   return out;
 }
@@ -522,7 +522,10 @@ function resolveBuilt(p) {
 if (builtDir) {
   console.log('同步检查 · 构建产物');
   const toolsHtml = fs.readFileSync(path.join(builtRoot, 'tools/index.html'), 'utf8');
-  const descs = [...toolsHtml.matchAll(/class="?c-tools-desc"?>([^<]*)</g)].map((m) => m[1]);
+  const enTools = fs.readFileSync(path.join(builtRoot, 'en/tools/index.html'), 'utf8');
+  const specLines = (html) => [...html.matchAll(/<dd class="?c-tool-spec"?>([^<]*)</g)].map((m) => m[1]);
+  const specs = specLines(toolsHtml);
+  const enSpecs = specLines(enTools);
   let gamutCount = 0;
   for (const s of dataSlugs) {
     if (s === 'st2084' || s === 'hlg') continue;
@@ -532,25 +535,67 @@ if (builtDir) {
     if (!/^primaries\s*=/m.test(t) || /^wip\s*=\s*true/m.test(t)) continue;
     gamutCount++;
   }
-  const has = (needle) => descs.some((d) => d.includes(needle));
+  const has = (needle) => specs.some((line) => line.includes(needle));
   // 公开工具：色体积 / 比对 / 传递 / 取色 / CMF / SMPTE；变换代码生成器下线中，DRT 仅本地
   const expectTools = 6 + (exists('content/tools/drt/index.md') ? 1 : 0);
-  expect('工具页公开描述条数与本地页面一致', descs.length === expectTools, `实际 ${descs.length}，期望 ${expectTools}`);
-  expect('色体积描述与坐标/叠加层一致', has(`${coordCount} 种坐标`) && has(`${CN[overlayCount]}种叠加层`));
-  expect('色域比对描述与数据一致', has(`全部 ${gamutCount} 个色域`), `期望 ${gamutCount}`);
-  expect('传递函数描述与纵轴数一致', has(`${axisCount} 种纵轴`));
-  expect('取色读数描述与平面数一致', has(`${CN[planeCount]}种选色平面`));
-  expect('SMPTE 描述与 meta 一致', has(`${meta.families} 部标准 / ${fmt(meta.versions)} 个版本`));
+  for (const [lang, html, lines, limit] of [['zh', toolsHtml, specs, 32], ['en', enTools, enSpecs, 100]]) {
+    const descs = [...html.matchAll(/class="?c-tools-desc"?>([^<]*)</g)].map((m) => m[1].trim());
+    const long = descs.filter((d) => !d || d.length > limit);
+    expect(`工具卡片数量及简短说明 · ${lang}`, descs.length === expectTools && !long.length, long.join(' | '));
+    expect(`工具参数默认折叠 · ${lang}`, /<details class="?c-tool-specs"?>/.test(html) && lines.length === 6);
+  }
+  expect('色体积参数与坐标/叠加层一致', has(`${coordCount} 种坐标`) && has(`${CN[overlayCount]}种叠加层`));
+  expect('色域比对参数与数据一致', has(`${gamutCount} 个可选条目`), `期望 ${gamutCount}`);
+  expect('传递函数参数与纵轴数一致', has(`${axisCount} 种纵轴`));
+  expect('取色读数参数与平面数一致', has(`${CN[planeCount]}种选色平面`));
+  expect('SMPTE 参数与 meta 一致', has(`${meta.families} 个文档系列的 ${fmt(meta.versions)} 个版本`));
   const cmfDataSets = JSON.parse(fs.readFileSync(path.join(root, 'data/cmf.json'), 'utf8')).sets.length;
   const cmfDataDisps = JSON.parse(fs.readFileSync(path.join(root, 'data/displaySpds.json'), 'utf8')).displays.length;
-  expect('CMF 描述与数据一致', has(`${cmfDataSets} 套标准观察者`) && has(`${cmfDataDisps} 种显示基材`),
+  expect('CMF 参数与数据一致', has(`${cmfDataSets} 套观察者数据`) && has(`${cmfDataDisps} 种显示器光谱`),
     `期望 ${cmfDataSets} / ${cmfDataDisps}`);
 
-  /* 取色读数：仅收录显示原色（原色均在可见光谱轨迹内，不含相机/工作空间/ACES 虚原色） */
+  expect('色体积叠加数据与页面一致', has(`${ptr.lch.length} 个边界格点`) && has(`${fmt(munsell.count)} 个色样`));
+  for (const fact of [`${coordCount} coordinate systems`, 'three overlays', 'six selection planes', `${ptr.lch.length} Pointer boundary points`,
+      `${fmt(munsell.count)} Munsell samples`, `${gamutCount} entries`, `${axisCount} y-axes`,
+      `${cmfSets} observer datasets`, `${cmfDisps} display spectra`, `${meta.families} document families`,
+      `${fmt(meta.versions)} versions`]) {
+    expect(`英文工具索引 · ${fact}`, enSpecs.some((line) => line.includes(fact)));
+  }
+  const { trashRetentionDays } = readJSON('data/filmLight.json');
+  for (const slug of ['film-light-guide', 'film-light-privacy']) {
+    const page = fs.readFileSync(path.join(builtRoot, slug, 'index.html'), 'utf8');
+    expect(`回收站保留期 · ${slug}`, page.includes(`${trashRetentionDays} 天`) && page.includes(`${trashRetentionDays} days`));
+  }
+  const checkedCurves = {
+    'tf-bt709': 0.409007729, 'tf-bt2020': 0.408848109,
+    'apple-log2': 0.488272459, 'oppo-log': 0.389591387, 'oppo-log2': 0.487888139
+  };
+  const nearGrey = (v, ref) => Number.isFinite(v) && Math.abs(v - ref) <= 0.00000051;
+  for (const prefix of ['', 'en/']) {
+    const badLabels = [];
+    for (const slug of zh) {
+      const name = prefix + 'colour/' + slug + '/index.html';
+      const page = fs.readFileSync(path.join(builtRoot, name), 'utf8');
+      if (/MISSING\)|18%!|18%%|10-bit 码值）|Black \/ white point \(10-bit code values\)/.test(page)) badLabels.push(slug);
+      if (!Object.hasOwn(checkedCurves, slug)) continue;
+      const chart = JSON.parse((page.match(/id="?colour-data"?>([\s\S]*?)<\/script>/) || ['', '{}'])[1]);
+      const grey = chart.curve?.find(([x]) => x === 0)?.[1];
+      expect(`资料页 18% 灰 · ${name}`, nearGrey(grey, checkedCurves[slug]), String(grey));
+      if (slug.startsWith('tf-bt')) {
+        for (const stop of [-6, -5, 0, 1]) {
+          const sample = chart.curve?.find(([x]) => x === stop)?.[1];
+          expect(`图表与算例同步 · ${name} @ ${stop}`, Number.isFinite(sample) && page.includes(`<td>${sample.toFixed(4)}</td>`));
+        }
+      }
+    }
+    expect(`曲线标签和端点说明 · /${prefix}colour/`, !badLabels.length, badLabels.join(', '));
+  }
+
+  /* 取色读数：按 Display 分组收录原色 */
   const inspHtml = fs.readFileSync(path.join(builtRoot, 'tools/inspector/index.html'), 'utf8');
   const inspData = JSON.parse((inspHtml.match(/id=inspect-data>([\s\S]*?)<\/script>/) || ['', '{}'])[1]);
   const builtGamuts = inspData.gamuts || [];
-  expect('取色读数仅收录显示原色（不含相机/工作空间/ACES）',
+  expect('取色读数与 Display 分组的原色一致',
     builtGamuts.length === displayGamuts && builtGamuts.every((g) => g.group === 'display-gamut'),
     `${builtGamuts.length} vs ${displayGamuts} (${builtGamuts.filter((g) => g.group !== 'display-gamut').map((g) => g.key).join(', ')})`);
   const unknown = builtGamuts.filter((g) => !dataSlugs.has(g.key));
@@ -568,13 +613,17 @@ if (builtDir) {
   const inspCurveKeys = Object.keys(inspData.curves || {});
   const curveOrphan = inspCurveKeys.filter((k) => !dataSlugs.has(k));
   expect('取色读数下发的采样曲线都属于已登记空间', curveOrphan.length === 0, curveOrphan.join(', '));
-  expect('取色读数下发 CINITY Log 曲线（配 Cinity RGB）',
+  expect('取色读数下发 CINITY Log 曲线（配 CINITY RGB）',
     Boolean(inspData.curves && inspData.curves['cinity-log'] && inspData.curves['cinity-log'].length));
 
   /* 传递函数：OETF 面板只收 Scene Referred，CINITY Log 的 EOTF 采样单独下发 */
   for (const p of ['tools/transfer/index.html', 'en/tools/transfer/index.html']) {
     const html = fs.readFileSync(path.join(builtRoot, p), 'utf8');
     const parsed = JSON.parse((html.match(/id=transfer-data>([\s\S]*?)<\/script>/) || ['', '{}'])[1]);
+    for (const [slug, ref] of Object.entries(checkedCurves)) {
+      const grey = parsed.spaces?.find(s => s.slug === slug)?.curve.find(point => point.x === 0)?.y;
+      expect(`比对工具 18% 灰 · ${p} · ${slug}`, nearGrey(grey, ref), String(grey));
+    }
     const badSpaces = (parsed.spaces || []).filter((s) => !sceneSlugs.has(s.slug));
     expect(`传递函数 OETF 清单只含场景参考：${p}`,
       Array.isArray(parsed.spaces) && parsed.spaces.length > 0 && badSpaces.length === 0,
@@ -588,7 +637,7 @@ if (builtDir) {
   expect('SMPTE 页面统计与 meta 一致',
     smpteHtml.includes(`<b>${meta.families}</b>`) &&
     smpteHtml.includes(`<b>${fmt(meta.versions)}</b>`) &&
-    smpteHtml.includes(`<b>${meta.snapshot_date.slice(5)}</b>`));
+    smpteHtml.includes(`<b>${meta.snapshot_date}</b>`));
   expect('SMPTE 页面无「全文检索」', !/全文检索/.test(smpteHtml));
 
   const builtPagefind = JSON.parse(fs.readFileSync(path.join(builtRoot, 'smpte/pagefind/pagefind-entry.json'), 'utf8'));
@@ -690,12 +739,22 @@ if (builtDir) {
     expect(`DRT 页不再加载旧整包：${rel}`, !/davinci-fusion-single-node\.json/.test(html));
   }
 
-  const htmlFiles = walkHtml(builtRoot, []);
+  for (const prefix of ['', 'en/']) {
+    const page = fs.readFileSync(path.join(builtRoot, prefix, 'cat/cat16/index.html'), 'utf8');
+    const intro = page.match(/<p class=["']?c-intro["']?>([\s\S]*?)<\/p>/)?.[1] || '';
+    const target = new RegExp(`<a [^>]*href=["']?/${prefix}cat/basis/(?=["'\\s>])`);
+    expect('CAT16 简介链接到 /' + prefix + 'cat/basis/', target.test(intro));
+  }
+  const rawLinks = [];
+  const sourceLeaks = [];
   const broken = [];
   const anchorBad = [];
   let internalWords = 0;
-  for (const f of htmlFiles) {
+  for (const f of walkTextAssets(builtRoot, [])) {
     const t = fs.readFileSync(f, 'utf8');
+    if (/\.flspace\b|\bsourceSpace\b|FilmLight (?:中的 )?CINITY (?:预设|preset)/i.test(t)) sourceLeaks.push(path.relative(builtRoot, f));
+    if (!f.endsWith('.html')) continue;
+    if (/\[[^\]\r\n<>]{1,100}\]\\?\(\/[^\s<)]+\\?\)/.test(t)) rawLinks.push(path.relative(builtRoot, f));
     if (/内部版|\/internal\/|色彩模型|ACES 1\.3/.test(t)) internalWords++;
     for (const m of t.matchAll(ATTR)) {
       const u = m[1] ?? m[2] ?? m[3];
@@ -710,6 +769,8 @@ if (builtDir) {
       }
     }
   }
+  expect('页面无未渲染的 Markdown 内链', !rawLinks.length, rawLinks.slice(0, 5).join(', '));
+  expect('页面、脚本及数据文件不含预设来源文件名', !sourceLeaks.length, sourceLeaks.slice(0, 5).join(', '));
   expect('构建产物无坏内链', broken.length === 0, broken.slice(0, 5).join(' | '));
   expect('构建产物无坏锚点', anchorBad.length === 0, anchorBad.slice(0, 5).join(' | '));
   const localHasInternal = exists('content/research') || exists('content/tools/drt/index.md');

@@ -1,4 +1,7 @@
 +++
+sources = [
+  { title = "Canon USA: Canon Log Gamma Curves — Canon Log / Log 2 / Log 3 (PDF)", url = "https://www.usa.canon.com/content/dam/canon-assets/white-papers/pro/white-paper-canon-log-gamma-curves.pdf" },
+]
 title = "Canon P3+ / Canon Log 1"
 type = "colour"
 variant = "en"

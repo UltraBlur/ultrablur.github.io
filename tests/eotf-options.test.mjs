@@ -33,6 +33,8 @@ const fmStr = (text, key) => {
 
 /* ---------- 1. 模板：选项表 ---------- */
 const partial = read('layouts/partials/colour-figure.html');
+ok('资料页允许 48、100、1000 cd/m² 峰值', /class="c-eotf-lw"[^>]*step="(?:any|1)"/.test(partial));
+ok('转换工具的参考白允许任意有效峰值', /i\.min = '1'; i\.step = '(?:any|1)'/.test(read('assets/js/tool-convert.js')));
 const tableSrc = (partial.match(/\$curves := slice([\s\S]*?)\n\}\}/) || ['', ''])[1];
 ok('模板里有曲线选项表', tableSrc.length > 0);
 const tableOpts = [...tableSrc.matchAll(/\(dict\s+"v"\s+"([a-z0-9]+)"\s+"label"\s+([^\n]*?)\s+"pure"\s+(true|false)\)/g)]
@@ -48,11 +50,12 @@ ok('选项表抓取条数与 dict 数一致',
 const pureByLabel = new Map();
 for (const o of tableOpts) {
   if (o.pure && o.v.startsWith('gamma')) {
-    const m = partial.match(new RegExp(`"v"\\s+"${o.v}"\\s+"label"\\s+"Gamma ([^"]+)"`));
+    const m = o.label.match(/^\(printf "%s ([^"]+)" \$t\.optPurePower\)$/);
     if (m) pureByLabel.set(o.v, m[1]);
   }
 }
-ok('每个 gamma 选项都能读出标签', pureByLabel.size === tableOpts.filter((o) => o.pure && o.v.startsWith('gamma')).length);
+ok('每个 gamma 选项都使用本地化的纯幂函数标签',
+  pureByLabel.size === tableOpts.filter((o) => o.pure && o.v.startsWith('gamma')).length);
 
 /* ---------- 2. colour.js：γ 表与分支 ---------- */
 const js = read('assets/js/colour.js');
@@ -72,10 +75,11 @@ const tableGammas = tableOpts.filter((o) => o.v.startsWith('gamma')).map((o) => 
 const jsGammas = gammaKeys.map((g) => g.k).sort();
 /* 标签里的数字必须就是实际幂指数，防止改了一处漏另一处 */
 const labelNum = (o) => {
-  /* 括号里的十进制是权威值（563/256 写成 2.1992），否则取 Gamma 后面的数 */
-  const par = o.label.match(/\(([\d.]+)\)/);
+  /* 括号里的十进制是显示近似（563/256 写成 2.1992），否则取标签开头的数 */
+  const label = pureByLabel.get(o.v) || '';
+  const par = label.match(/\(([\d.]+)\)/);
   if (par) return Number(par[1]);
-  const m = o.label.match(/Gamma\s+(\d+(?:\.\d+)?)/);
+  const m = label.match(/^(\d+(?:\.\d+)?)/);
   return m ? Number(m[1]) : null;
 };
 const labelMismatch = tableOpts
@@ -190,6 +194,17 @@ ok('索引页 γ 清单 ⊆ 下拉 γ 选项',
   proseNums.every((n) => optionGammaVals.some((g) => Math.abs(g - n) < 0.0005)),
   `文案 ${proseNums.join(',')} vs 下拉 ${optionGammaVals.join(',')}`);
 ok('中英文案一致地提到 2.8', /2\.8/.test(transferZh) && /2\.8/.test(transferEn));
+
+for (const prefix of ['content', 'content/en']) {
+  const pq = fm(`${prefix}/colour/st2084/index.md`);
+  const power = fm(`${prefix}/colour/tf-power/index.md`);
+  const srgb = fm(`${prefix}/colour/tf-srgb/index.md`);
+  ok(`${prefix} PQ 页采用 ST 2084 的拼写并注明信号 1 的亮度`,
+    fmStr(pq, 'title')?.startsWith('ST 2084') && fmStr(pq, 'intro')?.includes('cd/m²'));
+  ok(`${prefix} 纯幂函数页给出归一化亮度`, fmStr(power, 'intro')?.includes('L/Lw = V^γ'));
+  ok(`${prefix} sRGB 页区分分段曲线与纯幂函数并引用 ICC`,
+    fmStr(srgb, 'intro')?.includes('γ = 2.2') && srgb.includes('www.color.org/chardata/rgb/srgb.xalter'));
+}
 
 /* ---------- 6. 工具侧纯幂清单与 /colour/tf-power/ 对齐 ---------- */
 const codec = require(path.join(root, 'assets/js/lib/colour-codec.js'));

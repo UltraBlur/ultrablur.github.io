@@ -1,7 +1,8 @@
 +++
-title = "Cinity RGB D65"
+title = "CINITY RGB D65"
 date = 2026-11-06T10:00:00+08:00
 draft = false
+intro = "CINITY RGB 采用 D65 白点。下表列出三原色和白点的 CIE 1931 xy 色度坐标。"
 category = "Display Referred"
 gamutOnly = true
 primaries = [[0.7050, 0.2872], [0.1205, 0.8029], [0.1557, 0.0288]]

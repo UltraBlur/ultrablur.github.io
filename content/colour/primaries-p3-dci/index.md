@@ -1,4 +1,7 @@
 +++
+sources = [
+  { title = "ICC：三分量颜色编码登记库", url = "https://registry.color.org/rgb-registry/dcip3" },
+]
 title = "P3 原色（DCI 白点）"
 aliases = ["/colour/p3-dci/"]
 date = 2026-11-06T10:00:00+08:00

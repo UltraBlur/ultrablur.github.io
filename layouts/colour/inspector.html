@@ -8,6 +8,8 @@
 {{/* colour-codec.js 的 HLG 公式取自 hlg-ootf.js，必须先加载 */}}
 {{ $hlg := resources.Get "js/lib/hlg-ootf.js" | minify | fingerprint }}
 <script defer src="{{ $hlg.RelPermalink }}" integrity="{{ $hlg.Data.Integrity }}"></script>
+{{ $levels := resources.Get "js/lib/display-levels.js" | minify | fingerprint }}
+<script defer src="{{ $levels.RelPermalink }}" integrity="{{ $levels.Data.Integrity }}"></script>
 {{ $codec := resources.Get "js/lib/colour-codec.js" | minify | fingerprint }}
 <script defer src="{{ $codec.RelPermalink }}" integrity="{{ $codec.Data.Integrity }}"></script>
 {{ $polar := resources.Get "js/colour-polar.js" | minify | fingerprint }}
@@ -21,8 +23,7 @@
 {{ define "section_content" }}
 {{ $en := eq .Params.variant "en" }}
 {{ $lang := cond $en "en" "zh" }}
-{{/* 仅收录显示空间（scope = "dr"）：原色全部落在 CIE 1931 可见光谱轨迹内；
-     相机/工作空间/ACES 的虚原色超出可见光范围，不纳入取色读数。 */}}
+{{/* 收录 Display 分组中的原色，包括用于图像编辑和印刷输出的 RGB 空间。 */}}
 {{ $data := partial "tool-spaces.html" (dict "scope" "dr" "en" $en) }}
 {{/* 仅下发显示空间对应的采样曲线，不下发相机 Log 曲线 */}}
 {{ $curves := dict }}
@@ -34,7 +35,7 @@
     {{ $curves = merge $curves (dict $slug $pairs) }}
   {{ end }}
 {{ end }}
-{{/* CINITY Log 没有原色、不在 $data.spaces 里，但 Cinity RGB D65 的资料页明确以它为 EOTF；单独注入。 */}}
+{{/* CINITY Log 没有原色、不在 $data.spaces 里，但 CINITY RGB D65 的资料页明确以它为 EOTF；单独注入。 */}}
 {{ with (index hugo.Data.curves "cinity-log") }}
   {{ $pairs := slice }}
   {{ range . }}{{ $pairs = $pairs | append (dict "c" (index . 1) "s" (index . 0)) }}{{ end }}
@@ -94,9 +95,7 @@
         "items" (slice (dict "title" (cond $en "Tools" "工具") "url" (cond $en "/en/tools/" "/tools/" | relURL)))
       ) }}
       <header class="c-hero"><h1>{{ .Title }}</h1></header>
-      <p class="c-intro">{{ cond $en
-        "Pick a colour in a perceptual model. The RGB space is configured independently: primaries and white point (gamut) on one side, encoding curve (transfer function) on the other. Switching a monotone, invertible curve keeps the same XYZ and the same Lab/OKLCH outline; only code values and encoded HSV change. The swatch and HEX are always a clipped sRGB preview."
-        "在感知模型里取色。RGB 空间由两项独立配置：原色与白点（色域）一侧，编码曲线（传递函数）另一侧。切换单调可逆的曲线保持同一 XYZ 与同一 Lab/OKLCH 轮廓，只有码值与编码 HSV 变化。色块与 HEX 始终是 sRGB 的裁切预览。" }}</p>
+      <p class="c-intro">{{ cond $en "Pick a colour to inspect its coordinates across models. Grey shows the gamut projected across lightness; the coloured region shows the current slice. The sRGB preview may be clipped. Fit changes the selected colour to the target boundary." "选一个颜色，查看它在各模型中的坐标。灰色表示全明度投影，彩色表示当前切片。sRGB 预览可能已限幅。贴合会将所选颜色移至目标色域边界。" }}</p>
       <script type="application/json" id="inspect-data">{{ dict
         "lang" $lang
         "gamuts" $gamuts
@@ -110,11 +109,11 @@
             <label class="c-pick-model">{{ cond $en "Model" "选色模型" }}
               <select id="ins-model">
                 <option value="hsv">HSV</option>
-                <option value="lch" selected>LCH (Lab)</option>
+                <option value="lch" selected>CIELCh</option>
                 <option value="oklch">OKLCH</option>
-                <option value="jmh">JMH (CAM02)</option>
-                <option value="jmhh">JMH (Hellwig / ACES 2.0)</option>
-                <option value="jzch">JzCH</option>
+                <option value="jmh">JMh (CAM02)</option>
+                <option value="jmhh">JMh (Hellwig / ACES 2.0)</option>
+                <option value="jzch">JzCzhz</option>
               </select>
             </label>
             <label class="c-pick-model">{{ cond $en "Gamut" "色域（原色 + 白点）" }}
@@ -139,11 +138,12 @@
               </select>
             </label>
             <label class="c-pick-model" id="ins-lb-label" hidden>{{ cond $en "L_b" "黑位 L_b" }}
-              <input id="ins-lb" type="number" min="0" step="0.01" value="0">
+              <input id="ins-lb" type="number" min="0" step="any" value="0" aria-describedby="ins-lb-error">
               <span class="c-ins-unit">cd/m²</span>
             </label>
           </div>
           <p class="c-pick-note" id="ins-toolbar-note"></p>
+          <p class="c-pick-status" id="ins-lb-error" role="status" hidden></p>
         </div>
 
         <div class="c-pick">
@@ -159,9 +159,9 @@
           <div class="c-pick-right">
             <figure class="c-pick-fig c-pick-fig--slice">
               <figcaption class="c-fig-cap">
-                <span class="c-fig-name">{{ cond $en "Chroma × lightness" "彩度 × 明度" }}</span>
+                <span class="c-fig-name" id="ins-slice-title">{{ cond $en "Chroma C* × Lightness L*" "彩度 C* × 明度 L*" }}</span>
                 <span class="c-fig-val c-fig-val--hue">
-                  <label class="c-fig-k" for="ins-hue-num">h</label>
+                  <label class="c-fig-k" id="ins-hue-label" for="ins-hue-num">h</label>
                   <input id="ins-hue-num" type="number" min="0" max="360" step="0.1" value="40"
                     aria-label="{{ cond $en "Hue angle in degrees" "色相角（度）" }}">
                   <span class="c-fig-deg">&deg;</span>
@@ -202,8 +202,8 @@
         </div>
 
         <ul class="c-ins-legend">
-          <li><i class="c-leg c-leg--color"></i>{{ cond $en "Colour: current lightness" "彩色：当前明度" }}</li>
-          <li><i class="c-leg c-leg--project"></i>{{ cond $en "Grey: projection over all lightnesses" "灰：全明度上的投影" }}</li>
+          <li><i class="c-leg c-leg--color"></i><span id="ins-wheel-legend-colour">{{ cond $en "Colour at the current lightness L*" "彩色为当前明度 L*" }}</span></li>
+          <li><i class="c-leg c-leg--project"></i><span id="ins-wheel-legend-projection">{{ cond $en "Grey projection across lightness L*" "灰色为全明度 L* 范围的投影" }}</span></li>
           <li><i class="c-leg c-leg--ring"></i>{{ cond $en "Ring: hue angles" "外圈：色相角" }}</li>
         </ul>
 

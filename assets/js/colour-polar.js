@@ -1,5 +1,5 @@
 /*
- * 极坐标选色模型的往返变换：HSV / LCH / OKLCH / JMH(CAM02) / JMH(Hellwig) / JzCH
+ * 极坐标选色模型的往返变换：HSV / CIELCh / OKLCH / JMh(CAM02) / JMh(Hellwig) / JzCzhz
  *
  * 约定：
  * - 每个模型给出一对互逆变换。`toLin(h, c, l)` 返回线性 sRGB（可直接判色域），
@@ -159,8 +159,12 @@
     decode: function (v, p) { return SRGB_DECODE_0(v) * p.lw; }
   };
   var currentTransfer = FALLBACK_TRANSFER;
+  var Codec = typeof module !== 'undefined' && module.exports ? require('./lib/colour-codec.js') : root.ColourCodec;
 
   function transferUsesLb(t) { return !!(t && t.need && t.need.lb); }
+  function validLevels(t, lw, lb) {
+    return Codec.validLevels(t.id, lw, lb);
+  }
   /*
    * 该曲线是否让**码值**依赖 L_w：
    * - 相对标量 EOTF（线性 / sRGB 分段 / 纯幂 / CINITY）在 code ↔ linear 之间把 L_w
@@ -229,17 +233,14 @@
   function decode(c) { return relFromAbs(currentTransfer.decode(c, TPARAMS), currentTransfer); }
 
   function setTransfer(t, params) {
-    if (!applyTransferParams(params)) return false;
-    if (t && typeof t.encode === 'function' && typeof t.decode === 'function') currentTransfer = t;
-    return true;
-  }
-  function applyTransferParams(params) {
-    if (!params) return true;
+    t = t && typeof t.encode === 'function' && typeof t.decode === 'function' ? t : currentTransfer;
+    params = params || {};
     var lw = params.lw === undefined ? TPARAMS.lw : params.lw;
     var lb = params.lb === undefined ? TPARAMS.lb : params.lb;
-    if (!isFinite(lw) || !(lw > 0) || !isFinite(lb) || lb < 0 || lb >= lw) return false;
+    if (!validLevels(t, lw, lb)) return false;
     TPARAMS.lw = lw;
     TPARAMS.lb = lb;
+    currentTransfer = t;
     return true;
   }
   /* 显示白/黑位既进 JzCH、CAM02，也进 display 曲线；scene 曲线忽略它们。 */
@@ -338,14 +339,17 @@
     return [X/Lw, Y/Lw, Z/Lw];
   }
 
-  /* ---------- CIECAM02（JMH） ---------- */
+  /* ---------- CIECAM02（JMh） ---------- */
   var CAT02 = [0.7328, 0.4296, -0.1624, -0.7036, 1.6975, 0.0061, 0.0030, 0.0136, 0.9834];
   var CAT02_INV = inv3(CAT02);
   var HPE = [0.38971, 0.68898, -0.07868, -0.22981, 1.18340, 0.04641, 0, 0, 1];
   var HPE_INV = inv3(HPE);
   var WHITE_ABS = [W[0]*100, W[1]*100, W[2]*100];
 
-  /* 观察条件：L_A 与 Y_b 都是相对量（Y_b 以 100 为白），不能混用 cd/m² */
+  /* L_A 是适应场亮度（cd/m²），Y_b 是背景 Y（参考白 Y_w = 100）。
+     环绕参数取 Moroney 等，The CIECAM02 Color Appearance Model（CIC 2002，表 1）。
+     Inspector 用 Average (1, 0.69, 1)；Dim 为 (0.9, 0.59, 0.95)。
+     Colour 0.4.7 的 Dim 默认 Nc = 0.9，跨库比较须显式传入相同参数。 */
   function camCtx(la, yb, F, c, Nc) {
     var k = 1/(5*la + 1);
     var FL = 0.2*Math.pow(k, 4)*5*la + 0.1*Math.pow(1 - Math.pow(k, 4), 2)*Math.cbrt(5*la);
@@ -474,6 +478,10 @@
   function srgbLinFromXyz(xyz) { return mv(SRGB_INV, xyz); }
   function xyzFromSrgb(rgb) { return mv(SRGB, rgb.map(srgbDecode)); }
   function xyzFromLin(lin) { return mv(currentSpace.matrix, lin); }
+  function absFromLin(lin) { return lin.map(function (v) { return absFromRel(v, currentTransfer); }); }
+  function luminanceFromLin(lin) {
+    return currentTransfer.kind === 'display' ? xyzFromLin(absFromLin(lin))[1] : null;
+  }
   function setGamuts(list) {
     spaces = {}; spaceOrder = [];
     (list || []).forEach(addSpace);
@@ -521,7 +529,7 @@
    * 按 cd/m² 取值会让背景比白点还亮，CIECAM02 全部失真。
    */
   function setWhite(v) {
-    if (!(v > 0) || !isFinite(v) || TPARAMS.lb >= v) return false;
+    if (!validLevels(currentTransfer, v, TPARAMS.lb)) return false;
     Lw = v;
     CAM_OPTS.la = 0.2*v;
     CAM_OPTS.yb = 20;
@@ -531,7 +539,7 @@
     return true;
   }
   function setBlack(v) {
-    if (!isFinite(v) || v < 0 || v >= TPARAMS.lw) return false;
+    if (!validLevels(currentTransfer, TPARAMS.lw, v)) return false;
     TPARAMS.lb = v;
     return true;
   }
@@ -550,6 +558,7 @@
     hsv: {
       id: 'hsv', label: 'HSV',
       cLabel: 'S', lLabel: 'V', hLabel: 'H',
+      axes: { en: ['Saturation', 'Value'], zh: ['饱和度', '明值'] },
       ranges: { c: [0, 1], l: [0, 1] },
       /*
        * HSV 是**所选空间编码值上的 HSV**：先按所选曲线解码才得到线性 RGB。
@@ -585,8 +594,9 @@
       fromXyz: function (xyz) { return models.hsv.fromLin(linFromXyz(xyz)); }
     },
     lch: {
-      id: 'lch', label: 'LCH (Lab)',
+      id: 'lch', label: 'CIELCh',
       cLabel: 'C*', lLabel: 'L*', hLabel: 'h',
+      axes: { en: ['Chroma', 'Lightness'], zh: ['彩度', '明度'] },
       ranges: { c: [0, 200], l: [0, 100] },
       toLin: function (h, c, l) {
         var hr = h*Math.PI/180;
@@ -600,6 +610,7 @@
     oklch: {
       id: 'oklch', label: 'OKLCH',
       cLabel: 'C', lLabel: 'L', hLabel: 'h',
+      axes: { en: ['Chroma', 'Lightness'], zh: ['彩度', '明度'] },
       ranges: { c: [0, 0.5], l: [0, 1] },
       toLin: function (h, c, l) {
         var hr = h*Math.PI/180;
@@ -611,8 +622,10 @@
       }
     },
     jzch: {
-      id: 'jzch', label: 'JzCH',
+      id: 'jzch', label: 'JzCzhz',
       cLabel: 'Cz', lLabel: 'Jz', hLabel: 'h',
+      axes: { en: ['Chroma', 'Lightness'], zh: ['彩度', '明度'] },
+      axisSymbolsOnly: true,
       ranges: { c: [0, 0.4], l: [0, 1] },
       toLin: function (h, c, l) {
         var hr = h*Math.PI/180;
@@ -625,8 +638,9 @@
       }
     },
     jmhh: {
-      id: 'jmhh', label: 'JMH (Hellwig)',
+      id: 'jmhh', label: 'JMh (Hellwig / ACES 2.0)',
       cLabel: 'M', lLabel: 'J', hLabel: 'h',
+      axes: { en: ['Colourfulness', 'Lightness'], zh: ['色彩丰富度', '明度'] },
       ranges: { c: [0, 250], l: [0, 100] },
       toLin: function (h, c, l) {
         if (!JMH_PARAMS) return null;
@@ -641,8 +655,9 @@
       }
     },
     jmh: {
-      id: 'jmh', label: 'JMH (CAM02)',
+      id: 'jmh', label: 'JMh (CAM02)',
       cLabel: 'M', lLabel: 'J', hLabel: 'h',
+      axes: { en: ['Colourfulness', 'Lightness'], zh: ['色彩丰富度', '明度'] },
       ranges: { c: [0, 250], l: [0, 100] },
       toLin: function (h, c, l) {
         var xyz = camFromJMh(l, c, h, CAM_OPTS); // 0–100 标度
@@ -793,7 +808,8 @@
     linearRgbFromCode: linearRgbFromCode,
     codeRgbFromLinear: codeRgbFromLinear,
     /* 相对线性 ↔ 绝对亮度 / 场景线性（display 用 L_w、L_b；scene 原样） */
-    absFromLin: function (lin) { return lin.map(function (v) { return absFromRel(v, currentTransfer); }); },
+    absFromLin: absFromLin,
+    luminanceFromLin: luminanceFromLin,
     linFromAbs: function (abs) { return abs.map(function (v) { return relFromAbs(v, currentTransfer); }); },
     encode: encode,
     decode: decode,

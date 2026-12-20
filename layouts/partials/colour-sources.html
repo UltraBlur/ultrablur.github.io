@@ -1,9 +1,9 @@
 {{ $ctx := .ctx }}
 {{ $heading := .heading }}
-{{ with $ctx.Params.sources }}
+{{ if $ctx.Params.sources }}
 <h2>{{ $heading }}</h2>
 <ol class="c-src">
-  {{ range . }}
+  {{ range $ctx.Params.sources }}
   <li>{{ if .url }}<a href="{{ .url }}" rel="noopener">{{ .title }}</a>{{ else }}{{ .title }}{{ end }}</li>
   {{ end }}
 </ol>
