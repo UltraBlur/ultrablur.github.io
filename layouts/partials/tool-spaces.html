@@ -6,6 +6,7 @@
   {{ $en = .en | default false }}
 {{ end }}
 {{ $spaces := slice }}
+{{ $variants := dict }}
 {{ $srgbMatrix := slice }}
 {{ range hugo.Data.colourspaces }}
   {{ $label := .label }}
@@ -16,11 +17,12 @@
       {{ if and (ne .slug "st2084") (ne .slug "hlg") }}
         {{ $itemTitle := cond $en (.titleEn | default .title) .title }}
         {{ $itemKind := .group | default "" }}
+        {{ $alternates := .whiteVariants }}
         {{ with site.GetPage (printf "/colour/%s" .slug) }}
           {{ if and .Params.primaries (or (not .Params.wip) (eq hugo.Environment "development")) }}
             {{ $slug := path.Base .File.Dir }}
             {{ if eq $slug "primaries-srgb-rec709" }}{{ $srgbMatrix = .Params.matrix }}{{ end }}
-            {{ $spaces = $spaces | append (dict
+            {{ $entry := dict
               "slug" $slug
               "title" $itemTitle
               "group" $label
@@ -29,11 +31,29 @@
               "primaries" .Params.primaries
               "white" .Params.whitePoint
               "whiteName" (.Params.whiteName | default "")
-              "matrix" .Params.matrix) }}
+              "matrix" .Params.matrix }}
+            {{ if $alternates }}
+              {{/* 一个资料页可有多个白点。工具按白点区分，资料页共用同一组数据。 */}}
+              {{ $fmt := cond $en "%s (%s)" "%s（%s）" }}
+              {{ $entry = merge $entry (dict "title" (printf $fmt $itemTitle $entry.whiteName)) }}
+              {{ $options := slice $entry }}
+              {{ range $alternates }}
+                {{ $ref := site.GetPage (printf "/colour/%s" .whiteRef) }}
+                {{ if not $ref }}{{ errorf "Missing white point for %s" .variant }}{{ end }}
+                {{ $options = $options | append (merge $entry (dict
+                  "slug" .variant "baseSlug" $slug
+                  "title" (printf $fmt $itemTitle $ref.Params.whiteName)
+                  "white" $ref.Params.whitePoint "whiteName" $ref.Params.whiteName "matrix" .matrix)) }}
+              {{ end }}
+              {{ $variants = merge $variants (dict $slug $options) }}
+              {{ $spaces = $spaces | append $options }}
+            {{ else }}
+              {{ $spaces = $spaces | append $entry }}
+            {{ end }}
           {{ end }}
         {{ end }}
       {{ end }}
     {{ end }}
   {{ end }}
 {{ end }}
-{{ return (dict "spaces" $spaces "srgbMatrix" $srgbMatrix) }}
+{{ return (dict "spaces" $spaces "variants" $variants "srgbMatrix" $srgbMatrix) }}

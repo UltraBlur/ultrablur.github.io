@@ -605,7 +605,7 @@
     });
     e.gamut.addEventListener('change', function () {
       state[side].slug = e.gamut.value;
-      var def = DEFAULT_TF[e.gamut.value];
+      var def = DEFAULT_TF[(bySlug[e.gamut.value] || {}).baseSlug || e.gamut.value];
       state[side].tf = def || 'linear';
       if (def === 'power') {
         state[side].params.gamma = e.gamut.value === 'primaries-prophoto' ? 1.8 : 563 / 256;

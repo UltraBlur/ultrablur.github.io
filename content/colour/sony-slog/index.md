@@ -11,4 +11,7 @@ sources = [
   { title = "Sony：S-Log Whitepaper（Rev. 1.110，日文，PDF）", url = "https://www.sony.jp/products/Professional/c_c/hdcam_sr/whats/pdf/SonyLogWhitepaperJpn1110.pdf" }
 ]
 
+intro = "S-Gamut 以 D65 为参考白。经 Sony 的输入变换（IDT）转换到 ACES 后，三个原色的色度坐标保持不变，白点变为 ACES D60。"
 +++
+
+[对照 S-Log2 的两种校准](/colour/sony-slog2/)。

@@ -114,6 +114,13 @@ for (const v of [0.1, 0.39, 0.5, 0.8]) {
     logc3.encode(logc3.decode(v)));
 }
 
+const analytic = require('../assets/js/lib/transfer-analytic.js');
+for (const [slug, black] of [['slog3',95/1023],['acescct',0.0729055341958355],['davinci-intermediate',0]]) {
+  const tf = C.buildTransfers([{slug,category:'Scene Referred'}],{[slug]:curvesRaw[slug].map(([s,c])=>[c,s])},analytic).find(t=>t.id==='scene:'+slug);
+  ok(slug+' 线性零点',near(tf.encode(0),black,1e-8) && near(tf.decode(black),0,1e-8));
+  ok(slug+' 负线性值',near(tf.decode(tf.encode(-0.001)),-0.001,1e-8));
+}
+
 /* 5. 同白点换算：白保持白 */
 const whiteOut = C.convert([1, 1, 1], {
   space: srgb, transfer: tf('srgb'), params: { lw: 100 }, enc: { mode: 'float' }

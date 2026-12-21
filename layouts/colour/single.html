@@ -31,7 +31,18 @@
 {{ $slug := path.Base .File.Dir }}
 {{ $curve := index hugo.Data.curves $slug }}
 {{ $anchors := index hugo.Data.anchors $slug }}
+{{ $compareData := partial "tool-spaces.html" (dict "scope" "all" "en" $en) }}
+{{ $whiteOptions := index $compareData.variants $slug | default slice }}
 {{ $chart := dict "primaries" $d.primaries "white" $d.whitePoint "whiteName" $d.whiteName "curve" $curve "relUnits" $d.eotfRel "yMax" $d.curveYMax "cinityCurve" (index hugo.Data.curves "cinity-log") }}
+{{ with $whiteOptions }}{{ $chart = merge $chart (dict "whiteOptions" .) }}{{ end }}
+{{ $idts := slice }}
+{{ with index hugo.Data.gamutOverlays $slug }}
+  {{ $ap0 := site.GetPage "/colour/aces2065-1" }}
+  {{ range . }}
+    {{ $idts = $idts | append (dict "label" (index . $lang) "toAP0" .toAP0) }}
+  {{ end }}
+  {{ $chart = merge $chart (dict "idts" $idts "ap0" (dict "matrix" $ap0.Params.matrix "label" $ap0.Params.whiteName)) }}
+{{ end }}
 <div class="c-page" data-lang="{{ $lang }}">
   <div class="c-layout">
     {{ partial "colour-nav.html" (dict "ctx" . "current" .RelPermalink "en" $en) }}
@@ -67,10 +78,21 @@
         {{ with .Params.intro }}<p class="c-intro">{{ . }}</p>{{ end }}
         {{ $showGamut := and $d.primaries (not $d.transferOnly) }}
         {{ $figNo := 2 }}{{ if not $showGamut }}{{ $figNo = 1 }}{{ end }}
+        {{ with $whiteOptions }}
+        <div class="c-ctl" data-white-switch hidden>
+          <span id="wp-label">{{ cond $en "Reference white" "参考白" }}</span>
+          <span class="c-seg" role="group" aria-labelledby="wp-label">
+            {{ range $i, $option := . }}
+            <button type="button" data-wp="{{ $i }}" aria-pressed="{{ eq $i 0 }}">{{ $option.whiteName }}</button>
+            {{ end }}
+          </span>
+          <output data-white-xy aria-live="polite"></output>
+        </div>
+        {{ end }}
         <div class="c-figs">
           {{ if $showGamut }}
           {{ partial "colour-figure.html" (dict
-            "kind" "gamut"
+            "kind" "gamut" "overlays" $idts "en" $en
             "label" (printf $t.labelGamut .Title)
             "caption" (printf "%s %s" (printf $t.figGamut .Title) (cond $en "The background is an indicative sRGB preview. Use the outline to compare gamuts." "背景为 sRGB 示意着色，超出 sRGB 的颜色经过限幅。色域范围以轮廓线为准。"))) }}
           {{ end }}
@@ -97,17 +119,41 @@
           {{ end }}
         </div>
         {{ if $showGamut }}{{ with $d.primaries }}
-        <table>
+        {{ if $idts }}<h2>{{ cond $en "Nominal S-Gamut chromaticities" "S-Gamut 标称色度坐标" }}</h2>{{ end }}
+        {{ $primaryFmt := cond (gt (len $idts) 0) "%.5f" "%.4f" }}
+        <table{{ if $idts }} class="c-nominal"{{ end }}>
           <thead><tr><th>{{ cond $en "Primary / white" "原色 / 白点" }}</th><th>x</th><th>y</th></tr></thead>
           <tbody>
-            <tr><td>{{ cond $en "Red" "红" }}</td><td>{{ printf "%.4f" (index (index . 0) 0) }}</td><td>{{ printf "%.4f" (index (index . 0) 1) }}</td></tr>
-            <tr><td>{{ cond $en "Green" "绿" }}</td><td>{{ printf "%.4f" (index (index . 1) 0) }}</td><td>{{ printf "%.4f" (index (index . 1) 1) }}</td></tr>
-            <tr><td>{{ cond $en "Blue" "蓝" }}</td><td>{{ printf "%.4f" (index (index . 2) 0) }}</td><td>{{ printf "%.4f" (index (index . 2) 1) }}</td></tr>
-            {{ with $d.whitePoint }}<tr><td>{{ cond $en "White" "白点" }} ({{ $d.whiteName }})</td><td>{{ printf "%.4f" (index . 0) }}</td><td>{{ printf "%.4f" (index . 1) }}</td></tr>{{ end }}
+            <tr><td>{{ cond $en "Red" "红" }}</td><td>{{ printf $primaryFmt (index (index . 0) 0) }}</td><td>{{ printf $primaryFmt (index (index . 0) 1) }}</td></tr>
+            <tr><td>{{ cond $en "Green" "绿" }}</td><td>{{ printf $primaryFmt (index (index . 1) 0) }}</td><td>{{ printf $primaryFmt (index (index . 1) 1) }}</td></tr>
+            <tr><td>{{ cond $en "Blue" "蓝" }}</td><td>{{ printf $primaryFmt (index (index . 2) 0) }}</td><td>{{ printf $primaryFmt (index (index . 2) 1) }}</td></tr>
+            {{ with $d.whitePoint }}
+            {{ $fmt := "%.5f" }}
+            <tr{{ if $whiteOptions }} data-white-row{{ end }}><td>{{ cond $en "White" "白点" }} ({{ if $whiteOptions }}<span>{{ $d.whiteName }}</span>{{ else }}{{ $d.whiteName }}{{ end }})</td><td>{{ printf $fmt (index . 0) }}</td><td>{{ printf $fmt (index . 1) }}</td></tr>
+            {{ end }}
           </tbody>
         </table>
         {{ end }}{{ end }}
         {{ with .Params.gamutNote }}<p class="c-gamutnote">{{ . }}</p>{{ end }}
+        {{ with $idts }}
+        <section class="c-idt" hidden>
+          <h2>{{ cond $en "Chromaticities after the input transform" "IDT 映射后的色度坐标" }}</h2>
+          <p>{{ cond $en "R, G and B correspond to the three linear RGB unit vectors. Equal inputs (1, 1, 1) map to the ACES white point." "R、G、B 分别对应三个线性 RGB 单位向量。等量输入 (1, 1, 1) 映射到 ACES 白点。" }}</p>
+          <div class="c-idt-tables">
+            {{ range $i, $layer := . }}
+            <table data-idt-table="{{ $i }}">
+              <caption{{ if gt (len $idts) 1 }} class="c-layer-{{ $i }}"{{ end }}>{{ $layer.label }}</caption>
+              <thead><tr><th scope="col">{{ cond $en "Input" "输入" }}</th><th scope="col">x</th><th scope="col">y</th></tr></thead>
+              <tbody>
+                {{ range slice "R" "G" "B" (cond $en "White" "白点") }}
+                <tr><th scope="row">{{ . }}</th><td></td><td></td></tr>
+                {{ end }}
+              </tbody>
+            </table>
+            {{ end }}
+          </div>
+        </section>
+        {{ end }}
         {{ with .Params.whiteNote }}<p class="c-gamutnote">{{ . }}</p>{{ end }}
         {{ with .Params.transferNote }}<p class="c-gamutnote">{{ . }}</p>{{ end }}
         {{/* 显示空间的这一块是显示预设（1000 nit / 100 nit 白 之类），
@@ -135,11 +181,18 @@
         {{ if $d.eiTable }}{{ partial "colour-logc-ei.html" (dict "t" $t) }}{{ end }}
         {{ if not $d.transferOnly }}{{ with $d.matrix }}
         {{ $mLabel := cond $en ($d.matrixLabelEn | default "") ($d.matrixLabel | default "") }}
-        <h2>{{ if $d.matrixInverse }}{{ $t.matricesHeading }}{{ else }}{{ $mLabel | default $t.matrixHeading }}{{ end }}</h2>
+        <h2>{{ if or $d.matrixInverse $whiteOptions }}{{ $t.matricesHeading }}{{ with $whiteOptions }} · <span data-matrix-white>{{ $d.whiteName }}</span>{{ end }}{{ else }}{{ $mLabel | default $t.matrixHeading }}{{ end }}</h2>
         <p>{{ if eq $slug "filmlight-generic-negative" }}{{ cond $en "This matrix maps D65-normalised HPE cone responses to XYZ." "此矩阵将按 D65 归一化的 HPE 锥体响应转换为 XYZ。" }}{{ else if in (slice "adx10" "adx16") $slug }}{{ cond $en "This matrix maps linear relative exposure to XYZ. Its primaries describe the conversion basis." "此矩阵将线性相对曝光转换为 XYZ。原色表示换算基底。" }}{{ else }}{{ cond $en "The RGB → XYZ matrix takes linear RGB as input. Reference white is normalised to Y = 1." "RGB → XYZ 矩阵的输入为线性 RGB，参考白归一化至 Y = 1。" }}{{ end }}</p>
-        <pre>[ {{ partial "matrix-number.html" (index (index . 0) 0) }} {{ partial "matrix-number.html" (index (index . 0) 1) }} {{ partial "matrix-number.html" (index (index . 0) 2) }} ]
+        {{ if $whiteOptions }}<h3>RGB → XYZ</h3>{{ end }}
+        <pre{{ if $whiteOptions }} data-matrix-forward{{ end }}>[ {{ partial "matrix-number.html" (index (index . 0) 0) }} {{ partial "matrix-number.html" (index (index . 0) 1) }} {{ partial "matrix-number.html" (index (index . 0) 2) }} ]
 [ {{ partial "matrix-number.html" (index (index . 1) 0) }} {{ partial "matrix-number.html" (index (index . 1) 1) }} {{ partial "matrix-number.html" (index (index . 1) 2) }} ]
 [ {{ partial "matrix-number.html" (index (index . 2) 0) }} {{ partial "matrix-number.html" (index (index . 2) 1) }} {{ partial "matrix-number.html" (index (index . 2) 2) }} ]</pre>
+        {{ end }}
+        {{ if $whiteOptions }}
+        <div data-inverse-block hidden>
+          <h3>XYZ → RGB</h3>
+          <pre data-matrix-inverse></pre>
+        </div>
         {{ end }}
         {{ with $d.matrixInverse }}
         <pre>XYZ → RGB
@@ -149,7 +202,6 @@
         {{ end }}
         {{ end }}
         {{ with .Content }}{{ . }}{{ end }}
-        {{ $compareData := partial "tool-spaces.html" (dict "scope" "all" "en" $en) }}
         {{ $inCompare := false }}
         {{ range $compareData.spaces }}{{ if eq .slug $slug }}{{ $inCompare = true }}{{ end }}{{ end }}
         {{ $volumeData := partial "tool-spaces.html" (dict "scope" "dr" "en" $en) }}
@@ -163,12 +215,12 @@
         {{ if or $compareURL $transferURL $volumeURL }}
         <p class="c-use">
           <span class="c-use-label">{{ cond $en "Explore in tools" "在工具中查看" }}</span>
-          {{ with $compareURL }}<a href="{{ . }}">{{ cond $en "Compare gamuts" "比较色域" }} ↗</a>{{ end }}
+          {{ with $compareURL }}<a{{ if $whiteOptions }} data-space-param="a"{{ end }} href="{{ . }}">{{ cond $en "Compare gamuts" "比较色域" }} ↗</a>{{ end }}
           {{ with $transferURL }}<a href="{{ . }}">{{ cond $en "Compare curves" "比较曲线" }} ↗</a>{{ end }}
-          {{ with $volumeURL }}<a href="{{ . }}">{{ cond $en "Gamut volume" "色体积" }} ↗</a>{{ end }}
+          {{ with $volumeURL }}<a{{ if $whiteOptions }} data-space-param="space"{{ end }} href="{{ . }}">{{ cond $en "Gamut volume" "色体积" }} ↗</a>{{ end }}
         </p>
         {{ end }}
-        {{ partial "colour-sources.html" (dict "ctx" . "heading" $t.sourcesHeading) }}
+        {{ partial "colour-sources.html" (dict "ctx" . "heading" $t.sourcesHeading "slug" $slug "lang" $lang) }}
       </div>
     </div>
   </div>

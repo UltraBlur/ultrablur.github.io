@@ -12,7 +12,7 @@
 
   var spaces = (cfg.spaces || []).filter(function (s) { return s.matrix && s.primaries; });
   if (spaces.length < 2) return;
-  var transfers = C.buildTransfers(spaces, cfg.curves || {});
+  var transfers = C.buildTransfers(spaces, cfg.curves || {}, window.TransferAnalytic);
   var byId = {};
   spaces.forEach(function (s) { byId[s.slug] = s; });
 

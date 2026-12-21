@@ -10,3 +10,5 @@ ref = "primaries-adobe-rgb"
 date = 2026-11-06T10:00:00+08:00
 draft = false
 +++
+
+[Adobe RGB transfer function](/en/colour/tf-adobe-rgb-gamma/).

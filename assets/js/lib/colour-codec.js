@@ -152,7 +152,7 @@
   /* ---------- 传递函数清单 ----------
      kind: 'scene' 解码得场景线性（0.18 灰 = 0.18）；'display' 解码得 cd/m²
      abs:  true 表示该函数自带绝对亮度（PQ），不受参考白影响 */
-  function buildTransfers(spaces, curves) {
+  function buildTransfers(spaces, curves, analytic) {
     var list = [];
     list.push({
       id: 'lin', label: { zh: '线性', en: 'Linear' }, kind: 'display', abs: false,
@@ -235,6 +235,19 @@
         return Math.abs(0.18 * Math.pow(2, cv.codeToStops(v)) - v) <= 1e-3 * Math.max(1, v);
       });
       if (isLinear) return;
+      /* 码值换算优先用解析式。采样范围下界是负八档，不能用档位外推黑位。 */
+      var spec = analytic && analytic.CURVES.find(function (entry) {
+        return entry.kind === 'scene' && entry.slugs && entry.slugs.indexOf(slug) >= 0;
+      });
+      if (spec) {
+        var tf = analytic.instantiate(spec.id);
+        list.push({
+          id: 'scene:' + slug, label: { zh: sp.title, en: sp.title },
+          kind: 'scene', abs: false, space: slug,
+          decode: tf.decode, encode: tf.encode
+        });
+        return;
+      }
       list.push({
         id: 'scene:' + slug,
         label: { zh: sp.title, en: sp.title },

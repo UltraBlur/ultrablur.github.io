@@ -818,7 +818,7 @@
     kind: 'display',
     group: 'display',
     source: 'CINITY Log（0.01 nit flare / 100 nit white）',
-    slugs: ['cinity-log', 'cinity-rgb-d65'],
+    slugs: ['cinity-log', 'cinity-rgb-d65', 'cinity-rgb-d60'],
     defaults: { lw: 100 },
     resolve: function (p) {
       var e = 0.0001;

@@ -8,4 +8,4 @@ draft = false
 intro = "The graph shows how CINITY Log code values correspond to display luminance."
 +++
 
-For the primaries and white point, see [CINITY RGB D65](/en/colour/cinity-rgb-d65/).
+For the primaries and white point, see [CINITY RGB](/en/colour/cinity-rgb-d65/).

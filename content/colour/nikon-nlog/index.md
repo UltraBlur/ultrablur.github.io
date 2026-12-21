@@ -11,4 +11,5 @@ sources = [
   { title = "Nikon：N-Log Specification Document v1.0.0（PDF）", url = "https://download.nikonimglib.com/archive3/deHU500g8zYS03Crat379bMLUc33/N-Log_Specification_(En)01.pdf" }
 ]
 
+transferNote = "尼康的公式以 10-bit 码值为单位。本页用 1023 表示归一化码值 1.0，编码时除以 1023，解码时乘以 1023。"
 +++

@@ -35,7 +35,7 @@
     {{ $curves = merge $curves (dict $slug $pairs) }}
   {{ end }}
 {{ end }}
-{{/* CINITY Log 没有原色、不在 $data.spaces 里，但 CINITY RGB D65 的资料页明确以它为 EOTF；单独注入。 */}}
+{{/* CINITY Log 没有原色、不在 $data.spaces 里，但 CINITY RGB 的资料页明确以它为 EOTF；单独注入。 */}}
 {{ with (index hugo.Data.curves "cinity-log") }}
   {{ $pairs := slice }}
   {{ range . }}{{ $pairs = $pairs | append (dict "c" (index . 1) "s" (index . 0)) }}{{ end }}
@@ -51,7 +51,7 @@
   "primaries-p3-d65" "P3-D65"
   "primaries-p3-dci" "P3-DCI"
   "primaries-adobe-rgb" "Adobe RGB"
-  "cinity-rgb-d65" "Cinity"
+  "cinity-rgb-d65" "CINITY RGB"
   "primaries-smpte-c" "SMPTE-C"
   "primaries-pal-ebu" "PAL / EBU"
   "primaries-ntsc-1953" "NTSC 1953"
@@ -71,7 +71,7 @@
       {{ if not (index $seen $key) }}
         {{ $seen = merge $seen (dict $key true) }}
         {{ $tagParts := split .title " / " }}
-        {{ $tag := index $short .slug | default (index $tagParts 0) }}
+        {{ $tag := index $short (.baseSlug | default .slug) | default (index $tagParts 0) }}
         {{ $gamuts = $gamuts | append (dict
           "key" .slug
           "title" .title

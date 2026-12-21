@@ -89,6 +89,25 @@
     var tip = fig.querySelector('.c-tip');
     var ctx = canvas.getContext('2d');
     var prim = data.primaries, wp = data.white;
+    var overlays = [];
+    // 图和表使用同一组未舍入的色度坐标。勾选只控制轮廓，表格始终保留。
+    if (data.idts) {
+      var section = document.querySelector('.c-idt');
+      data.idts.forEach(function (layer, i) {
+        var xy = window.ColourModels.idtChromaticities(layer.toAP0, data.ap0.matrix);
+        var rows = section.querySelector('[data-idt-table="' + i + '"]').tBodies[0].rows;
+        xy.forEach(function (point, row) {
+          rows[row].cells[1].textContent = point[0].toFixed(5);
+          rows[row].cells[2].textContent = point[1].toFixed(5);
+        });
+        var toggle = fig.querySelector('[data-overlay="' + i + '"]');
+        if (!toggle) return;
+        toggle.addEventListener('change', function () { if (geo) drawAxes(geo); });
+        overlays.push({ points: xy.slice(0, 3), white: xy[3], toggle: toggle, label: layer.label });
+      });
+      section.hidden = false;
+      if (overlays.length) fig.querySelector('.c-overlays').hidden = false;
+    }
 
     var geo = null;
 
@@ -219,6 +238,16 @@
       var d = 'M' + pts.map(function (p) { return p[0] + ',' + p[1]; }).join('L') + 'Z';
       svg.appendChild(svgEl('path', { d: d, 'class': 'c-gamut-tri' }));
 
+      overlays.forEach(function (layer, index) {
+        if (!layer.toggle.checked) return;
+        var shape = layer.points.map(function (p) { return g.sx(p[0]) + ',' + g.sy(p[1]); });
+        var outline = svgEl('path', {
+          d: 'M' + shape.join('L') + 'Z', 'class': 'c-overlay c-layer-' + index,
+          'aria-label': layer.label, role: 'img'
+        });
+        svg.appendChild(outline);
+      });
+
       /* 原色点与标签 */
       var names = ['R', 'G', 'B'];
       for (i = 0; i < 3; i++) {
@@ -237,6 +266,17 @@
       var wl = svgEl('text', { x: wx + 9, y: wy + 14, 'class': 'c-dotlabel', 'text-anchor': 'start' });
       wl.textContent = data.whiteName || 'W';
       svg.appendChild(wl);
+      var active = overlays.find(function (o) { return o.toggle.checked; });
+      if (active) {
+        var ax = g.sx(active.white[0]), ay = g.sy(active.white[1]);
+        var marker = svgEl('g', { 'class': 'c-aces-marker' });
+        marker.appendChild(svgEl('path', { d: 'M' + ax + ',' + ay + 'l-30,-28h-16' }));
+        marker.appendChild(svgEl('circle', { cx: ax, cy: ay, r: 2.4 }));
+        var label = svgEl('text', { x: ax - 49, y: ay - 25, 'text-anchor': 'end', 'class': 'c-dotlabel' });
+        label.textContent = data.ap0.label;
+        marker.appendChild(label);
+        svg.appendChild(marker);
+      }
 
       /* 悬停十字 */
       var cross = svgEl('g', { 'class': 'c-cross', 'opacity': '0' });
@@ -249,7 +289,8 @@
     }
 
     function render() {
-      computeDomain(prim);
+      // 使用同一坐标范围，切换轮廓时保持底图和标称色域不动。
+      computeDomain(prim.concat(overlays.flatMap(function (o) { return o.points; })));
       var g = computeGeo();
       if (!g) return;
       geo = g;
@@ -278,7 +319,7 @@
         '<span class="c-tip-k">x</span> ' + x.toFixed(4) +
         '<span class="c-tip-k">y</span> ' + y.toFixed(4) +
         '<span class="c-tip-s ' + (inside ? 'is-in' : 'is-out') + '">' +
-        (inside ? '色域内' : '色域外') + '</span>';
+        (UI.lang === 'en' ? (inside ? 'In gamut' : 'Out of gamut') : (inside ? '色域内' : '色域外')) + '</span>';
       tip.style.opacity = '1';
       var tw = tip.offsetWidth, th = tip.offsetHeight;
       var left = px + 16, top = py - th - 12;
@@ -303,6 +344,73 @@
     }, { passive: true });
     chart.addEventListener('touchend', function () { hideTimer = setTimeout(hide, 1200); });
 
+    if (data.whiteOptions) {
+      var control = document.querySelector('[data-white-switch]');
+      var buttons = control.querySelectorAll('[data-wp]');
+      var whiteRow = document.querySelector('[data-white-row]');
+      var language = document.querySelector('.c-crumb .c-lang');
+      var tools = document.querySelectorAll('[data-space-param]');
+
+      function formatMatrix(m) {
+        var values = m.map(function (v) {
+          return (Math.abs(v) < 5e-13 ? 0 : v).toFixed(12).padStart(14);
+        });
+        return [0, 3, 6].map(function (i) {
+          return '[ ' + values.slice(i, i + 3).join(' ') + ' ]';
+        }).join('\n');
+      }
+
+      function whiteKey(option) {
+        return option.slug.split('-').pop();
+      }
+      function withWhite(url, option) {
+        var u = new URL(url);
+        if (option === data.whiteOptions[0]) u.searchParams.delete('white');
+        else u.searchParams.set('white', whiteKey(option));
+        return u;
+      }
+      function applyWhite(option) {
+        var forward = option.matrix.flat();
+        var inverse = window.ColourModels.inverse3(forward);
+        if (!inverse) return;
+        wp = option.white;
+        data.whiteName = option.whiteName;
+        var x = wp[0].toFixed(5), y = wp[1].toFixed(5);
+        buttons.forEach(function (button, i) {
+          var active = data.whiteOptions[i] === option;
+          button.classList.toggle('is-on', active);
+          button.setAttribute('aria-pressed', String(active));
+        });
+        control.querySelector('output').textContent = 'x = ' + x + '   y = ' + y;
+        whiteRow.querySelector('span').textContent = option.whiteName;
+        whiteRow.cells[1].textContent = x;
+        whiteRow.cells[2].textContent = y;
+        document.querySelector('[data-matrix-white]').textContent = option.whiteName;
+        document.querySelector('[data-matrix-forward]').textContent = formatMatrix(forward);
+        document.querySelector('[data-matrix-inverse]').textContent = formatMatrix(inverse);
+        document.querySelector('[data-inverse-block]').hidden = false;
+        tools.forEach(function (link) {
+          var u = new URL(link.href);
+          u.searchParams.set(link.dataset.spaceParam, option.slug);
+          link.href = u.href;
+        });
+        if (language) language.href = withWhite(language.href, option).href;
+        if (geo) { hide(); drawAxes(geo); }
+      }
+
+      buttons.forEach(function (button, index) {
+        button.addEventListener('click', function () {
+          var option = data.whiteOptions[index];
+          applyWhite(option);
+          history.replaceState(history.state, '', withWhite(location.href, option));
+        });
+      });
+      var initial = new URLSearchParams(location.search).get('white');
+      applyWhite(data.whiteOptions.find(function (option) {
+        return whiteKey(option) === initial;
+      }) || data.whiteOptions[0]);
+      control.hidden = false;
+    }
     render();
     var ro = new ResizeObserver(function () { render(); });
     ro.observe(chart);

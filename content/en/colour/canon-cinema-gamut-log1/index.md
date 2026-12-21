@@ -8,4 +8,5 @@ draft = false
 sources = [
   { title = "Canon USA: Canon Log Gamma Curves — Canon Log / Log 2 / Log 3 (PDF)", url = "https://www.usa.canon.com/content/dam/canon-assets/white-papers/pro/white-paper-canon-log-gamma-curves.pdf" }
 ]
+gamutNote = "Cinema Gamut uses D65 as its reference white. The illuminant used to set camera white balance does not determine the gamut’s reference white."
 +++

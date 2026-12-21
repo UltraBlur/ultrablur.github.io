@@ -11,4 +11,5 @@ sources = [
   { title = "Canon USA：Canon Log Gamma Curves — Canon Log / Log 2 / Log 3（PDF）", url = "https://www.usa.canon.com/content/dam/canon-assets/white-papers/pro/white-paper-canon-log-gamma-curves.pdf" }
 ]
 
+gamutNote = "Cinema Gamut 的标称白点为 D65。拍摄光源决定相机的白平衡设置，不能据此推断色域的参考白。"
 +++

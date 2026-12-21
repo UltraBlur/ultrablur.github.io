@@ -216,8 +216,67 @@ const fmJson = (slug, key) => {
   try { return JSON.parse(m[1]); } catch (e) { return null; }
 };
 const whiteOf = (slug) => fmJson(slug, 'whitePoint');
+// 用原色和白点独立验证正向矩阵，避免把相机校准结果当作标称原色。
+const xy = ([X,Y,Z]) => [X/(X+Y+Z),Y/(X+Y+Z)];
+const closeTo = (a,b,tol=1e-9) => a.length === b.length && a.every((n,i) => Math.abs(n-b[i]) < tol);
+const refs = readJSON('data/colourReferences.json');
+expect('资料页补充文献有双语说明和有效条目',refs.every(r=>r.zh && r.en && /^https:\/\//.test(r.url) && r.pages.every(slug=>dataSlugs.has(slug))));
+const modelMath = require(path.join(root, 'assets/js/colour-models.js'));
+const sonyIds = readJSON('data/gamutOverlays.json');
+const ap0Matrix = fmJson('aces2065-1','matrix');
+// 从 Sony 的三个输入变换独立复算，按页面显示精度检查矩阵方向、单位向量和中性轴。
+const idtExpected = {
+  'sony-slog': [[[.73,.28],[.14,.855],[.1,-.05]]],
+  'sony-slog2': [
+    [[.66981,.28377],[.02288,1.16908],[.09363,-.05487]],
+    [[.66843,.28951],[-.30541,1.54519],[.10896,-.06737]]
+  ]
+};
+for (const [slug, expected] of Object.entries(idtExpected)) {
+  const layers = sonyIds[slug] || [];
+  expect(slug+' · IDT 的 RGB 单位向量和白点', layers.length === expected.length && layers.every((l,i)=>{
+    const m = l.toAP0;
+    const pts = modelMath.idtChromaticities(m,ap0Matrix);
+    return m.every(row=>Math.abs(row.reduce((a,b)=>a+b)-1)<1e-5) &&
+      pts.length===4 && pts.every((p,j)=>closeTo(p,j===3 ? whiteOf('aces2065-1') : expected[i][j],5e-6));
+  }));
+}
+const p3Plus = [[0.74,0.27],[0.22,0.78],[0.09,-0.09]];
+for (const s of ['canon-p3-log1','canon-p3-log2','canon-cinema-gamut-log1','canon-cinema-gamut-log2','canon-cinema-gamut-log3','canon-rec2020-log3','sony-slog','sony-slog2','slog3','slog3-cine']) {
+  const isPlus = s.startsWith('canon-p3-');
+  const w = isPlus ? [0.314,0.351] : [0.3127,0.329];
+  const p = fmJson(s,'primaries'), m = fmJson(s,'matrix');
+  const entry = yaml.split('slug: '+s+'\n')[1].split('    - title:')[0];
+  const catalogue = JSON.parse(entry.match(/primaries: (.+)/)[1]);
+  expect(s+' · 目录与资料页一致',JSON.stringify(catalogue)===JSON.stringify(p) && entry.includes('whiteName: '+(isPlus?'P3-DCI':'D65')));
+  const white = m.map(r => r.reduce((x,y) => x+y));
+  expect(s+' · 标称白点与三原色', closeTo(whiteOf(s),w) && closeTo(xy(white),w) &&
+    Math.abs(white[1]-1)<1e-9 && p.every((q,i) => closeTo(q,xy(m.map(row=>row[i]))) && (!isPlus || closeTo(q,p3Plus[i]))));
+}
+const nik = anchors['nikon-nlog'];
+expect('N-Log · 10-bit Full 与立方根', nik.toLin.includes('1023.0') && !nik.toLin.includes('1024.0') &&
+  nik.fromLin.includes('1.0 / 3.0') && readJSON('data/curves.json')['nikon-nlog'].every(([s,v]) => {
+    const y = 0.18*2**s;
+    return Math.abs(v-(y < 0.328 ? 650*Math.cbrt(y+0.0075) : 150*Math.log(y)+619)/1023)<5.01e-7;
+  }));
+for (const s of ['adx10','adx16']) {
+  if (!anchors[s]) continue;
+  const fit = x => (x < 0.001301270 ? (x-0.001301270)/0.04911331 : (Math.log(x)+4.645361)/4.1865183)+0.19;
+  const d = s==='adx16' ? 16384 : 1024;
+  const levels = [0,.18,1].map(x=>fit(x)/2.048);
+  expect(s+' · 连续曲线与取整码值', ['e0','e18','e1'].every((k,i)=>anchors[s][k]===levels[i].toFixed(4)) &&
+    ['','en/'].every(prefix=>{
+      const md = read('content/'+prefix+'colour/'+s+'/index.md');
+      return !md.includes('16368') && levels.every(v=>md.includes(String(Math.round(v*d)))) && md.includes(String(d));
+    }));
+}
+expect('Adobe RGB · 规范指数', 563/256===2.19921875 && fm('content/colour/tf-adobe-rgb-gamma/index.md').includes('"gamma563"') &&
+  /gamma563:\s*563\s*\/\s*256/.test(read('assets/js/colour.js')) &&
+  ['','en/'].every(prefix=>read('content/'+prefix+'colour/tf-adobe-rgb-gamma/index.md').includes('2.19921875')));
+
 /* 色域分组（display-gamut / camera / working / aces）来自 data/colourspaces.yaml */
 const spaceGroup = {};
+const whiteVariants = new Map();
 {
   let cur = null;
   for (const line of yaml.split('\n')) {
@@ -225,6 +284,8 @@ const spaceGroup = {};
     if (m) { cur = m[1]; continue; }
     m = line.match(/^\s+group:\s*([A-Za-z0-9_-]+)\s*$/);
     if (m && cur) spaceGroup[cur] = m[1];
+    m = line.match(/^\s+- variant:\s*([a-z0-9-]+)$/);
+    if (m && cur) whiteVariants.set(m[1], cur);
   }
 }
 const matrixBad2 = [];
@@ -272,8 +333,10 @@ expect('ProPhoto（D50）与 ACEScg（D60）的去重键不同',
 expect('Canon Log 1 / 2 / 3 归并到同一条（同原色同白点）',
   geometryOf('canon-cinema-gamut-log1') === geometryOf('canon-cinema-gamut-log2') &&
   geometryOf('canon-cinema-gamut-log2') === geometryOf('canon-cinema-gamut-log3'));
-const distinctGamuts = gamutKeys.size;
-const displayGamuts = [...gamutKeys.keys()].filter((k) => k.startsWith('display-gamut|')).length;
+expect('CINITY RGB 两个白点共用一个资料页', whiteVariants.get('cinity-rgb-d60') === 'cinity-rgb-d65' && !dataSlugs.has('cinity-rgb-d60'));
+const distinctGamuts = gamutKeys.size + whiteVariants.size;
+const displayGamuts = [...gamutKeys.keys()].filter((k) => k.startsWith('display-gamut|')).length
+  + [...whiteVariants.values()].filter((base) => spaceGroup[base] === 'display-gamut').length;
 console.log(`  – 原色 + 白点去重后 ${distinctGamuts} 个色域（其中显示原色 ${displayGamuts} 个，${gamutDup.length} 条同原色同白点的别名）`);
 
 /* ---------------------------------------------------------------------------
@@ -526,7 +589,7 @@ if (builtDir) {
   const specLines = (html) => [...html.matchAll(/<dd class="?c-tool-spec"?>([^<]*)</g)].map((m) => m[1]);
   const specs = specLines(toolsHtml);
   const enSpecs = specLines(enTools);
-  let gamutCount = 0;
+  let gamutCount = whiteVariants.size;
   for (const s of dataSlugs) {
     if (s === 'st2084' || s === 'hlg') continue;
     const p = `content/colour/${s}/index.md`;
@@ -576,6 +639,19 @@ if (builtDir) {
     for (const slug of zh) {
       const name = prefix + 'colour/' + slug + '/index.html';
       const page = fs.readFileSync(path.join(builtRoot, name), 'utf8');
+      const sourceList = page.match(/<ol class="?c-src"?>([\s\S]*?)<\/ol>/)?.[1] || '';
+      if (!sourceList.includes('<li') || /\.flspace/i.test(page) || refs.some(r=>r.pages.includes(slug) && !sourceList.includes(r.url))) bad('资料页来源 · '+name);
+      if (idtExpected[slug]) {
+        const chart = JSON.parse((page.match(/id="?colour-data"?>([\s\S]*?)<\/script>/) || ['', '{}'])[1]);
+        const count = idtExpected[slug].length;
+        expect('IDT 图表 · '+name, chart.idts?.length === count &&
+          chart.idts.every((l,i)=>l.label && JSON.stringify(l.toAP0)===JSON.stringify(sonyIds[slug][i].toAP0)) &&
+          (page.match(/data-idt-table=/g)||[]).length === count &&
+          (page.match(/data-overlay=/g)||[]).length === (count > 1 ? count : 0));
+      }
+      if (slug.includes('slog3')) {
+        expect('独立显示原色 · '+name, !/data-overlay=|data-idt-table=|常规版|VENICE\s*版|(?:standard|VENICE) version/i.test(page));
+      }
       if (/MISSING\)|18%!|18%%|10-bit 码值）|Black \/ white point \(10-bit code values\)/.test(page)) badLabels.push(slug);
       if (!Object.hasOwn(checkedCurves, slug)) continue;
       const chart = JSON.parse((page.match(/id="?colour-data"?>([\s\S]*?)<\/script>/) || ['', '{}'])[1]);
@@ -592,13 +668,47 @@ if (builtDir) {
   }
 
   /* 取色读数：按 Display 分组收录原色 */
+  const polar = require('../../assets/js/colour-polar.js');
+  const models = require('../../assets/js/colour-models.js');
+  for (const prefix of ['', 'en/']) {
+    const dataOf = (rel, id) => {
+      const page = fs.readFileSync(path.join(builtRoot, prefix + rel, 'index.html'), 'utf8');
+      const match = page.match(new RegExp('id="?' + id + '"?>([\\s\\S]*?)</script>'));
+      return match ? JSON.parse(match[1]) : {};
+    };
+    const gamut = dataOf('colour/cinity-rgb-d65', 'colour-data');
+    const compare = dataOf('tools/compare', 'compare-data').spaces;
+    const volume = dataOf('tools/gamut-volume', 'volume-data').spaces;
+    const inspector = dataOf('tools/inspector', 'inspect-data').gamuts;
+    const options = gamut.whiteOptions || [];
+    expect('CINITY 默认 D65，可切换 ACES D60 · /' + prefix, options.length === 2 &&
+      options[0].whiteName === 'D65' && options[1].whiteName === 'ACES D60');
+    for (const opt of options) {
+      const xy = polar.WHITE_POINTS[opt.whiteName];
+      const expected = polar.matrixFromPrimaries(gamut.primaries, xy);
+      const m = opt.matrix.flat();
+      const inv = models.inverse3(m);
+      const label = prefix + opt.slug;
+      expect('白点与原色重建矩阵 · ' + label, expected && JSON.stringify(xy) === JSON.stringify(opt.white) &&
+        expected.every((v, i) => Math.abs(v - m[i]) < 1e-12));
+      expect('正逆矩阵相乘为单位阵 · ' + label, inv && m.every((_, i) => {
+        const r = Math.floor(i / 3), c = i % 3;
+        return Math.abs([0, 1, 2].reduce((sum, k) => sum + m[3*r+k] * inv[3*k+c], 0) - Number(r === c)) < 1e-12;
+      }));
+      expect('工具与资料页白点同步 · ' + label, [compare, volume, inspector].every((list) => {
+        const g = list.find((x) => (x.slug || x.key) === opt.slug);
+        return g && JSON.stringify(g.white) === JSON.stringify(xy) && JSON.stringify(g.primaries) === JSON.stringify(gamut.primaries)
+          && (list === compare || JSON.stringify(g.matrix) === JSON.stringify(opt.matrix));
+      }));
+    }
+  }
   const inspHtml = fs.readFileSync(path.join(builtRoot, 'tools/inspector/index.html'), 'utf8');
   const inspData = JSON.parse((inspHtml.match(/id=inspect-data>([\s\S]*?)<\/script>/) || ['', '{}'])[1]);
   const builtGamuts = inspData.gamuts || [];
   expect('取色读数与 Display 分组的原色一致',
     builtGamuts.length === displayGamuts && builtGamuts.every((g) => g.group === 'display-gamut'),
     `${builtGamuts.length} vs ${displayGamuts} (${builtGamuts.filter((g) => g.group !== 'display-gamut').map((g) => g.key).join(', ')})`);
-  const unknown = builtGamuts.filter((g) => !dataSlugs.has(g.key));
+  const unknown = builtGamuts.filter((g) => !dataSlugs.has(whiteVariants.get(g.key) || g.key));
   expect('取色读数每个色域都指向已登记的资料页', unknown.length === 0, unknown.map((g) => g.key).join(', '));
   const builtKeyDup = [];
   const seenBuilt = new Set();

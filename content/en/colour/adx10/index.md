@@ -49,4 +49,4 @@ EXP → ACES
 
 The `convertFromLinear` / `convertToLinear` functions above provide a piecewise analytical fit to the first four steps (to relative exposure). The relative exposure matrix is `AP0 → XYZ` post-multiplied by `EXP → ACES`. Because channel unmixing precedes a non-linear LUT, the chromaticity triangle is not a gamut boundary for ADX code values, and ACES defines no inverse `ACES → ADX` transform.
 
-On the fitted curve, relative exposures of `0` (by linear extrapolation of the first segment) and `1.0` correspond to 10-bit code values `82` and `649` respectively. The curve places 18% grey (stop 0) at code `445` (`0.4346`) — distinct from the ST 2065-3 `Dmin = 95` anchor.
+The fitted curve uses a divisor of `1024`. At relative exposures of `0`, `0.18` and `1.0`, rounding to the nearest integer gives 10-bit code values `82`, `445` and `650`. The table shows the continuous curve before rounding. The base density anchor is `Dmin = 95`.

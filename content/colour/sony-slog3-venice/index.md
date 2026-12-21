@@ -1,9 +1,9 @@
 +++
-intro = "下表列出 VENICE 版本的原色坐标。所列 Sony 文档可用于查阅 S-Log3 曲线，文档中的常规色域与此处的 VENICE 版本不同。"
+intro = "原色坐标由 Sony VENICE 的 ACES 输入变换反推，参考白为 D65。"
 sources = [
   { title = "Sony：S-Gamut3.Cine / S-Log3 与 S-Gamut3 / S-Log3 技术摘要 V1.0（日文，PDF）", url = "https://www.sony.jp/ls-camera/knowledge/pdf/TechnicalSummary_for_S-Gamut3Cine_S-Gamut3_S-Log3_V1_00.pdf" },
 ]
-title = "Sony S-Gamut3 / S-Log3 (Venice)"
+title = "Sony VENICE S-Gamut3 / S-Log3"
 date = 2026-11-06T10:00:00+08:00
 draft = false
 category = "Scene Referred"

@@ -51,16 +51,16 @@
       group: camera
       whiteName: D65
       primaries: [[0.7400, 0.2700], [0.1700, 1.1400], [0.0800, -0.1000]]
-    - title: "Canon P3+ / Canon Log 2"
+    - title: "Canon DCI-P3+ / Canon Log 2"
       slug: canon-p3-log2
       group: camera
-      whiteName: D65
-      primaries: [[0.6800, 0.3200], [0.2650, 0.6900], [0.1500, 0.0600]]
-    - title: "Canon P3+ / Canon Log 1"
+      whiteName: P3-DCI
+      primaries: [[0.7400, 0.2700], [0.2200, 0.7800], [0.0900, -0.0900]]
+    - title: "Canon DCI-P3+ / Canon Log 1"
       slug: canon-p3-log1
       group: camera
-      whiteName: D65
-      primaries: [[0.6800, 0.3200], [0.2650, 0.6900], [0.1500, 0.0600]]
+      whiteName: P3-DCI
+      primaries: [[0.7400, 0.2700], [0.2200, 0.7800], [0.0900, -0.0900]]
     - title: "Canon Rec.2020 / Canon Log 3"
       slug: canon-rec2020-log3
       group: camera
@@ -121,7 +121,7 @@
       group: camera
       whiteName: D65
       primaries: [[0.7300, 0.2800], [0.1400, 0.8550], [0.1000, -0.0500]]
-    - title: "Sony S-Gamut3 / S-Log3 (Venice)"
+    - title: "Sony VENICE S-Gamut3 / S-Log3"
       slug: sony-slog3-venice
       group: camera
       whiteName: D65
@@ -131,7 +131,7 @@
       group: camera
       whiteName: D65
       primaries: [[0.7660, 0.2750], [0.2250, 0.8000], [0.0890, -0.0870]]
-    - title: "Sony S-Gamut3.Cine / S-Log3 (Venice)"
+    - title: "Sony VENICE S-Gamut3.Cine / S-Log3"
       slug: sony-slog3-cine-venice
       group: camera
       whiteName: D65
@@ -261,12 +261,15 @@
       group: display-gamut
       whiteName: D65
       primaries: [[0.6400, 0.3300], [0.2100, 0.7100], [0.1500, 0.0600]]
-    - title: "CINITY RGB 原色（D65）"
-      titleEn: "CINITY RGB primaries (D65)"
+    - title: "CINITY RGB"
       slug: cinity-rgb-d65
       group: display-gamut
       whiteName: D65
       primaries: [[0.7050, 0.2872], [0.1205, 0.8029], [0.1557, 0.0288]]
+      whiteVariants:
+        - variant: cinity-rgb-d60
+          whiteRef: aces2065-1
+          matrix: [[0.669927575156, 0.104165259419, 0.178553239995], [0.272912339837, 0.694060471263, 0.033027188901], [0.007411964661, 0.066216256195, 0.935196963496]]
     - title: "SMPTE-C 原色（D65）"
       titleEn: "SMPTE-C primaries (D65)"
       slug: primaries-smpte-c

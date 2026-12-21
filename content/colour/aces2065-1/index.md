@@ -12,4 +12,5 @@ sources = [
   { title = "SMPTE ST 2065-1:2021：Academy Color Encoding Specification（ACES）（PDF）", url = "https://pub.smpte.org/pub/st2065-1/st2065-1-2021.pdf" }
 ]
 
+whiteNote = "ACES 白点常简称 ACES D60。它与相关色温为 6000 K 的 CIE 日光色度略有差别，精确换算请使用表中坐标。"
 +++

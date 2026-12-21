@@ -881,6 +881,14 @@
   }
 
   root.ColourModels = {
+    inverse3: inv,
+    /* 输入为行主序的 RGB → AP0 及 AP0 → XYZ。依次投影 R、G、B 单位向量及等量白。 */
+    idtChromaticities: function (toAP0, ap0ToXYZ) {
+      var m = mul(ap0ToXYZ.flat(), toAP0.flat());
+      return [[1,0,0], [0,1,0], [0,0,1], [1,1,1]].map(function (rgb) {
+        return xyzToXyy(mulv(m, rgb)).slice(0, 2);
+      });
+    },
     xyzToXyy: xyzToXyy,
     xyyToXyz: xyyToXyz,
     xyzToLinearSrgb: xyzToLinearSrgb,

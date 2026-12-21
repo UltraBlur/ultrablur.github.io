@@ -8,4 +8,4 @@ intro = "下图展示 CINITY Log 码值与显示亮度的关系。"
 category = "Display Referred"
 +++
 
-原色与白点见 [CINITY RGB D65](/colour/cinity-rgb-d65/)。
+原色与白点见 [CINITY RGB](/colour/cinity-rgb-d65/)。

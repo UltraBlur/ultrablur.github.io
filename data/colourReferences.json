@@ -1,0 +1,134 @@
+[
+  {
+    "pages": ["canon-cinema-gamut-log1", "canon-cinema-gamut-log2", "canon-cinema-gamut-log3", "canon-p3-log1", "canon-p3-log2"],
+    "zh": "Canon《DCI-P3+ 和 Cinema Gamut 的色域转换》· 原色与白点",
+    "en": "Canon · DCI-P3+ and Cinema Gamut primaries and white points",
+    "url": "https://gdlp01.c-wss.com/gds/8/0200003438/01/colorgamutinfo-dim1102.pdf#page=5"
+  },
+  {
+    "pages": ["canon-rec2020-log3"],
+    "zh": "ITU-R BT.2020 · 原色与参考白",
+    "en": "ITU-R BT.2020 · primaries and reference white",
+    "url": "https://www.itu.int/dms_pubrec/itu-r/rec/bt/R-REC-BT.2020-2-201510-I!!PDF-E.pdf#page=5"
+  },
+  {
+    "pages": ["canon-cinema-gamut-log2"],
+    "zh": "Canon · 转换到 ACES2065-1 时的 CAT02 色适应",
+    "en": "Canon · CAT02 adaptation to ACES2065-1",
+    "url": "https://github.com/aces-aswf/aces-input-and-colorspaces/blob/main/canon/CSC.Canon.CLog2_CGamut_to_ACES.ctl"
+  },
+  {
+    "pages": ["canon-cinema-gamut-log3"],
+    "zh": "Canon · 转换到 ACES2065-1 时的 CAT02 色适应",
+    "en": "Canon · CAT02 adaptation to ACES2065-1",
+    "url": "https://github.com/aces-aswf/aces-input-and-colorspaces/blob/main/canon/CSC.Canon.CLog3_CGamut_to_ACES.ctl"
+  },
+  {
+    "pages": ["canon-rec2020-log3"],
+    "zh": "Canon · 转换到 ACES2065-1 时的 CAT02 色适应",
+    "en": "Canon · CAT02 adaptation to ACES2065-1",
+    "url": "https://github.com/aces-aswf/aces-input-and-colorspaces/blob/main/canon/CSC.Canon.CLog3_BT2020_to_ACES.ctl"
+  },
+  {
+    "pages": ["sony-slog", "sony-slog2"],
+    "zh": "Sony 技术摘要 · S-Gamut 原色、白点与光源校准（第 4、8 页）",
+    "en": "Sony technical summary · S-Gamut primaries, white point and illuminant dependence (pp. 4, 8)",
+    "url": "https://www.sony.jp/ls-camera/knowledge/pdf/TechnicalSummary_for_S-Gamut3Cine_S-Gamut3_S-Log3_V1_00.pdf#page=8"
+  },
+  {
+    "pages": ["sony-slog"],
+    "zh": "Sony · S-Log / S-Gamut 到 ACES2065-1 的输入变换",
+    "en": "Sony · S-Log / S-Gamut input transform to ACES2065-1",
+    "url": "https://github.com/aces-aswf/aces-input-and-colorspaces/blob/main/archive/sony/CSC.Sony.SLog1_SGamut_10i_to_ACES.ctl"
+  },
+  {
+    "pages": ["sony-slog2"],
+    "zh": "Sony · S-Log2 日光校准矩阵",
+    "en": "Sony · S-Log2 daylight calibration matrix",
+    "url": "https://github.com/aces-aswf/aces-input-and-colorspaces/blob/main/archive/sony/CSC.Sony.SLog2_SGamut_Daylight_10i_to_ACES.ctl"
+  },
+  {
+    "pages": ["sony-slog2"],
+    "zh": "Sony · S-Log2 钨丝灯校准矩阵",
+    "en": "Sony · S-Log2 tungsten calibration matrix",
+    "url": "https://github.com/aces-aswf/aces-input-and-colorspaces/blob/main/archive/sony/CSC.Sony.SLog2_SGamut_Tungsten_10i_to_ACES.ctl"
+  },
+  {
+    "pages": ["sony-slog3-venice", "sony-slog3-cine-venice"],
+    "zh": "Antler Post · 从 ACES 输入变换推导的 VENICE 原色",
+    "en": "Antler Post · VENICE primaries derived from ACES input transforms",
+    "url": "https://antlerpost.com/colour-spaces/SLog3.html"
+  },
+  {
+    "pages": ["aces2065-1", "acescc", "acescct", "acescg", "sony-slog", "sony-slog2", "cinity-rgb-d65"],
+    "zh": "ACES · ACES 白点的推导及其与日光色度的区别",
+    "en": "ACES · Derivation of the ACES White Point",
+    "url": "https://docs.acescentral.com/white-point/"
+  },
+  {
+    "pages": ["tf-power", "tf-adobe-rgb-gamma", "primaries-adobe-rgb"],
+    "zh": "Adobe RGB (1998) 规范 §4.3.1 · 原色、白点与纯幂函数",
+    "en": "Adobe RGB (1998) specification §4.3.1 · primaries, white point and power function",
+    "url": "https://www.adobe.com/digitalimag/pdfs/AdobeRGB1998.pdf#page=10"
+  },
+  {
+    "pages": ["blackmagic-film-gen5"],
+    "zh": "Colour · Blackmagic Wide Gamut 原色与参考白",
+    "en": "Colour · Blackmagic Wide Gamut primaries and white point",
+    "url": "https://github.com/colour-science/colour/blob/develop/colour/models/rgb/datasets/blackmagic_design.py"
+  },
+  {
+    "pages": ["blackmagic-film-gen5"],
+    "zh": "Colour · Blackmagic Film Gen 5 传递函数",
+    "en": "Colour · Blackmagic Film Gen 5 transfer function",
+    "url": "https://colour.readthedocs.io/en/latest/_modules/colour/models/rgb/transfer_functions/blackmagic_design.html"
+  },
+  {
+    "pages": ["red-logfilm"],
+    "zh": "RED · REDcolor2 和 REDlogFilm 的使用说明",
+    "en": "RED · REDcolor2 and REDlogFilm settings",
+    "url": "https://docs.red.com/955-0004_v42/REV-A/HTML/955-0004_V42%20Rev-A%20%20%20RED%20PS%2C%20REDCINE-X%20PRO%20Operation%20Guide/Content/5_AdjustClips/LookAdjust/Look_Image.htm"
+  },
+  {
+    "pages": ["filmlight-generic-negative", "red-logfilm"],
+    "zh": "Cineon 数字负片 · 印片密度与参考码值",
+    "en": "Cineon Digital Negative · printing density and reference code values",
+    "url": "https://dotcsw.com/doc/cineon1.pdf#page=4"
+  },
+  {
+    "pages": ["filmlight-generic-negative"],
+    "zh": "ICC · von Kries 锥体响应矩阵（附录 E）",
+    "en": "ICC · von Kries cone response matrix (Annex E)",
+    "url": "https://archive.color.org/files/ICC_Minor_Revision_for_Web.pdf#page=96"
+  },
+  {
+    "pages": ["filmlight-pdlog-adx", "adx10", "adx16"],
+    "zh": "ACES · ADX 密度编码及相对曝光换算",
+    "en": "ACES · ADX density encoding and conversion to relative exposure",
+    "url": "https://docs.acescentral.com/encodings/adx/"
+  },
+  {
+    "pages": ["tlog-egamut"],
+    "zh": "Antler Post · E-Gamut 原色、矩阵与 T-Log 公式",
+    "en": "Antler Post · E-Gamut primaries, matrices and T-Log equations",
+    "url": "https://antlerpost.com/colour-spaces/FilmLight.html"
+  },
+  {
+    "pages": ["tlog-egamut2"],
+    "zh": "Antler Post · T-Log 传递函数",
+    "en": "Antler Post · T-Log transfer function",
+    "url": "https://antlerpost.com/colour-spaces/FilmLight.html"
+  },
+  {
+    "pages": ["tlog-egamut2"],
+    "zh": "PixelManager · E-Gamut 2 的 OpenColorIO 实现",
+    "en": "PixelManager · OpenColorIO implementation of E-Gamut 2",
+    "url": "https://github.com/Joegenco/PixelManager/blob/master/config.ocio"
+  },
+  {
+    "pages": ["cinity-rgb-d65", "cinity-log"],
+    "zh": "CINITY · 影院系统的广色域与高动态范围概述",
+    "en": "CINITY · overview of wide gamut and high dynamic range in cinema",
+    "url": "https://www.cinity.com/videoMessageInfo.html"
+  }
+]

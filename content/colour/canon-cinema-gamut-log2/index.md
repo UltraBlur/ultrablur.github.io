@@ -11,4 +11,5 @@ sources = [
   { title = "Canon USA：Canon Log Gamma Curves — Canon Log / Log 2 / Log 3（PDF）", url = "https://www.usa.canon.com/content/dam/canon-assets/white-papers/pro/white-paper-canon-log-gamma-curves.pdf" }
 ]
 
+gamutNote = "表中矩阵以 D65 为参考白。转换到 ACES2065-1 时，佳能的输入变换还会用 CAT02 将 D65 适应到 ACES 白点。"
 +++

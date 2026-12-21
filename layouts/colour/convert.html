@@ -6,6 +6,8 @@
 <script defer src="{{ $hlg.RelPermalink }}" integrity="{{ $hlg.Data.Integrity }}"></script>
 {{ $levels := resources.Get "js/lib/display-levels.js" | minify | fingerprint }}
 <script defer src="{{ $levels.RelPermalink }}" integrity="{{ $levels.Data.Integrity }}"></script>
+{{ $analytic := resources.Get "js/lib/transfer-analytic.js" | minify | fingerprint }}
+<script defer src="{{ $analytic.RelPermalink }}" integrity="{{ $analytic.Data.Integrity }}"></script>
 {{ $codec := resources.Get "js/lib/colour-codec.js" | minify | fingerprint }}
 <script defer src="{{ $codec.RelPermalink }}" integrity="{{ $codec.Data.Integrity }}"></script>
 {{ $js := resources.Get "js/tool-convert.js" | minify | fingerprint }}

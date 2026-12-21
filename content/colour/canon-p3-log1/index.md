@@ -2,13 +2,13 @@
 sources = [
   { title = "Canon USA：Canon Log Gamma Curves — Canon Log / Log 2 / Log 3（PDF）", url = "https://www.usa.canon.com/content/dam/canon-assets/white-papers/pro/white-paper-canon-log-gamma-curves.pdf" },
 ]
-gamutNote = "原色与 P3-D65（Display P3）一致，白点 D65。"
-title = "Canon P3+ / Canon Log 1"
+gamutNote = "DCI-P3+ 与 DCI-P3 共用影院白点。佳能扩展了三原色围成的范围，因此两者的 RGB → XYZ 矩阵不同。"
+title = "Canon DCI-P3+ / Canon Log 1"
 date = 2026-11-06T10:00:00+08:00
 draft = false
 category = "Scene Referred"
-primaries = [[0.6800, 0.3200], [0.2650, 0.6900], [0.1500, 0.0600]]
-whitePoint = [0.31270, 0.32900]
-whiteName = "D65"
-matrix = [[0.486570948648, 0.265667693169, 0.198217285234], [0.228974564070, 0.691738521837, 0.079286914094], [-0.000000000000, 0.045113381859, 1.043944368901]]
+primaries = [[0.74, 0.27], [0.22, 0.78], [0.09, -0.09]]
+whitePoint = [0.314, 0.351]
+whiteName = "P3-DCI"
+matrix = [[0.559073555025, 0.248935949341, 0.086577390221], [0.203986297104, 0.882591093117, -0.086577390221], [-0.007555048041, 0.0, 0.961971002457]]
 +++

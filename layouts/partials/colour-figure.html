@@ -103,5 +103,12 @@
     </div>
   </div>
   {{ end }}
+  {{ if gt (len (.overlays | default slice)) 1 }}
+  <div class="c-overlays" role="group" aria-label="{{ cond $en "Compare outlines" "对照轮廓" }}" hidden>
+    {{ range $i, $layer := .overlays }}
+    <label class="c-layer-{{ $i }}"><input type="checkbox" data-overlay="{{ $i }}" checked><span aria-hidden="true"></span>{{ $layer.label }}</label>
+    {{ end }}
+  </div>
+  {{ end }}
   <figcaption>{{ .caption }}</figcaption>
 </figure>
