@@ -1525,8 +1525,8 @@
     var items = [
       t('波长网格 380–780 nm、1 nm、401 点；积分按 1 nm 矩形和。',
         'Grid 380–780 nm at 1 nm, 401 points; integration is a 1 nm rectangular sum.'),
-      t('显示光谱以实测数据为主（含 Sony BVM-HX3110、CINITY X LED 实测，以及 Stanford ISETCam / Zenodo 13970348 公开实测的 CRT、W-LED、RGB OLED、WOLED），辅以 QD-OLED 与 BT.2020 激光参考模型；各通道均按同一口径归一化，使等驱动 (1,1,1) 在 CIE 1931 2° 下给出 D65 白点。',
-        'Display spectra are primarily measured (Sony BVM-HX3110, CINITY X LED, plus public measured CRT, W-LED, RGB OLED, and WOLED from Stanford ISETCam and Zenodo 13970348), alongside QD-OLED and BT.2020 laser reference models; all channels are normalised so equal drive (1,1,1) yields the D65 white point under CIE 1931 2°.'),
+      t('显示光谱以实测数据为主（含 Sony BVM-HX3110、CINITY X LED、ASUS PG32UCDM、Christie CP4455-RGB 实测，以及 Stanford ISETCam / Zenodo 13970348 公开实测的 CRT、W-LED、RGB OLED、WOLED），辅以 QD-OLED 与 BT.2020 激光参考模型；各通道均按同一口径归一化，使等驱动 (1,1,1) 在 CIE 1931 2° 下给出 D65 白点。',
+        'Display spectra are primarily measured (Sony BVM-HX3110, CINITY X LED, ASUS PG32UCDM, Christie CP4455-RGB, plus public measured CRT, W-LED, RGB OLED, and WOLED from Stanford ISETCam and Zenodo 13970348), alongside QD-OLED and BT.2020 laser reference models; all channels are normalised so equal drive (1,1,1) yields the D65 white point under CIE 1931 2°.'),
       t('CCT 与 Duv 按当前评估观察者自身的普朗克黑体轨迹（c₂ = 1.4388×10⁻² m·K，CIE 15:2018）用最近点法求取，仅在中性色附近有物理意义。',
         'CCT and Duv use the nearest-point method on the active evaluating observer’s own Planckian locus (c₂ = 1.4388×10⁻² m·K, CIE 15:2018); they only carry physical meaning near neutral colours.'),
       t('白点校准与 UCS / sRGB 口径：D65 目标在非 1931 标定观察者下采用真实 CIE D65 光谱积分白点；Jzazbz / Oklab / IPT / sUCS 等固定 D65 空间及 sRGB 预览均先经 Bradford CAT 将评估观察者的真实 D65 对齐至 CIE 1931 D65，单屏多 CMF 面板统一按等亮度 Y = 1 比较纯色度偏移。',

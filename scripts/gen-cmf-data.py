@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """生成 CMF 预览器与 OMF 模拟器的数据文件（与 tool-cmf.js / cmf-math.js / sync_check.mjs 口径一致）：
   - data/cmf.json          (6 套观察者: CIE 1931 2°, 1964 10°, 2015 2°/10°, Judd-Vos 1978 2°, Potera 10° + Planckian 表)
-  - data/displaySpds.json  (2 套实测显示基材: Sony BVM-HX3110, CINITY X LED + 5 套典型参数化模型 + D65 光谱)
+  - data/displaySpds.json  (4 套自测显示基材: Sony BVM-HX3110, CINITY X LED, ASUS PG32UCDM, Christie CP4455-RGB + 4 套公开实测 + 2 套参考模型 + D65 光谱)
 
 用法：uv run --with colour-science --with numpy python scripts/gen-cmf-data.py
 （实测光谱的源文件已随仓库放在 scripts/data/captured/，默认参数直接读它们；
- 只有换新测量时才需要 --hx3110 / --cinity 指向其它目录。）
+ 只有换新测量时才需要 --hx3110 / --cinity / --pg32ucdm / --cp4455 指向其它目录。）
 
 网格口径：380–780 nm，1 nm 步进（401 点）。
 显示基材归一化口径：R/G/B 各自乘以常系数，使等驱动 (1, 1, 1) 在 CIE 1931 2° 下精确给出 D65 白点 (0.3127, 0.3290, Y=1)。
@@ -281,7 +281,7 @@ def gen_cmf_json(judd_vos_path, potera_path):
     return path, out, cmf31
 
 
-def gen_display_spds_json(cmf31, hx3110_dir, cinity_dir):
+def gen_display_spds_json(cmf31, hx3110_dir, cinity_dir, pg32ucdm_dir, cp4455_dir):
     d65 = sample_illuminant("D65")
     displays = []
 
@@ -339,6 +339,40 @@ def gen_display_spds_json(cmf31, hx3110_dir, cinity_dir):
         "实测光谱（260828_CINITY-X-DFD/NativeRGB 两轮均值，加性误差约 0.21%，R 633 nm / G 528 nm / B 462 nm）",
         "Measured SPD (260828_CINITY-X-DFD/NativeRGB 2-sweep average, additivity error ~0.21%, peaks 633 / 528 / 462 nm)",
         cin_r, cin_g, cin_b,
+    )
+
+    # 3. 实测：ASUS PG32UCDM（QD-OLED 显示器，JETI specbos 2501 原生 RGB，校验 White 加性）
+    pg_r = read_spd_csv(os.path.join(pg32ucdm_dir, "PG32UCDM_RED_2026-12-24.csv"))
+    pg_g = read_spd_csv(os.path.join(pg32ucdm_dir, "PG32UCDM_GREEN_2026-12-24.csv"))
+    pg_b = read_spd_csv(os.path.join(pg32ucdm_dir, "PG32UCDM_BLUE_2026-12-24.csv"))
+    pg_w = read_spd_csv(os.path.join(pg32ucdm_dir, "PG32UCDM_WHITE_2026-12-24.csv"))
+    pg_add_err = abs(float(np.sum(pg_r + pg_g + pg_b)) - float(np.sum(pg_w))) / float(np.sum(pg_w))
+    print(f"ASUS PG32UCDM additivity error vs measured White: {pg_add_err * 100:.3f}%")
+    add_disp(
+        "asus-pg32ucdm",
+        "measured",
+        "ASUS PG32UCDM（实测 · QD-OLED）",
+        "ASUS PG32UCDM (Measured · QD-OLED)",
+        "实测光谱（JETI specbos 2501，2026-12-24 原生 R/G/B，加性误差约 1.14%，R 638 nm / G 532 nm / B 452 nm）",
+        "Measured SPD (JETI specbos 2501, 2026-12-24 native R/G/B, additivity error ~1.14%, peaks 638 / 532 / 452 nm)",
+        pg_r, pg_g, pg_b,
+    )
+
+    # 4. 实测：Christie CP4455-RGB（RGB 激光电影放映机，JETI specbos 2501 原生 RGB，校验 White 加性）
+    cp_r = read_spd_csv(os.path.join(cp4455_dir, "CP4455-F-108nit_RED_2026-12-24.csv"))
+    cp_g = read_spd_csv(os.path.join(cp4455_dir, "CP4455-F-108nit_GREEN_2026-12-24.csv"))
+    cp_b = read_spd_csv(os.path.join(cp4455_dir, "CP4455-F-108nit_BLUE_2026-12-24.csv"))
+    cp_w = read_spd_csv(os.path.join(cp4455_dir, "CP4455-F-108nit_WHITE_2026-12-24.csv"))
+    cp_add_err = abs(float(np.sum(cp_r + cp_g + cp_b)) - float(np.sum(cp_w))) / float(np.sum(cp_w))
+    print(f"Christie CP4455-RGB additivity error vs measured White: {cp_add_err * 100:.3f}%")
+    add_disp(
+        "christie-cp4455",
+        "measured",
+        "Christie CP4455-RGB（实测 · RGB 激光放映）",
+        "Christie CP4455-RGB (Measured · RGB Laser)",
+        "实测光谱（JETI specbos 2501，2026-12-24 CP4455-F-108nit 原生 R/G/B，加性误差约 0.08%，R 636 nm / G 532 nm / B 459 nm）",
+        "Measured SPD (JETI specbos 2501, 2026-12-24 CP4455-F-108nit native R/G/B, additivity error ~0.08%, peaks 636 / 532 / 459 nm)",
+        cp_r, cp_g, cp_b,
     )
 
     # 3. 公开实测：Sony Trinitron CRT（Stanford ISETCam / UW Horwitz Lab, MIT, 5 nm）
@@ -416,11 +450,13 @@ def main():
     ap.add_argument("--potera", default=os.path.join(SCRIPT_DATA, "Potera_XYZ_1nm.csv"))
     ap.add_argument("--hx3110", default=os.path.join(SCRIPT_DATA, "captured", "hx3110"))
     ap.add_argument("--cinity", default=os.path.join(SCRIPT_DATA, "captured", "cinity"))
+    ap.add_argument("--pg32ucdm", default=os.path.join(SCRIPT_DATA, "captured", "pg32ucdm"))
+    ap.add_argument("--cp4455", default=os.path.join(SCRIPT_DATA, "captured", "cp4455"))
     args = ap.parse_args()
 
     print("colour-science", colour.__version__)
     p1, cmf_data, cmf31 = gen_cmf_json(args.judd_vos, args.potera)
-    p2, disp_data = gen_display_spds_json(cmf31, args.hx3110, args.cinity)
+    p2, disp_data = gen_display_spds_json(cmf31, args.hx3110, args.cinity, args.pg32ucdm, args.cp4455)
     for p in (p1, p2):
         print(f"Wrote {os.path.relpath(p, HERE):28s} {os.path.getsize(p)/1024:6.1f} KB")
     print(f"CMF sets: {len(cmf_data['sets'])}, Displays: {len(disp_data['displays'])}, Planckian pts: {len(cmf_data['planckian'])}")

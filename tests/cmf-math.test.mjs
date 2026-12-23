@@ -21,7 +21,7 @@ function near(a, b, tol, msg) {
   assert.ok(Math.abs(a - b) <= tol, `${msg || ''}: got ${a}, expected ${b} (±${tol})`);
 }
 
-test('数据集网格与结构完整性：401 点 380–780 nm 1 nm，6 套 CMF + 8 种显示基材', () => {
+test('数据集网格与结构完整性：401 点 380–780 nm 1 nm，6 套 CMF + 10 种显示基材', () => {
   assert.deepEqual(GRID, { start: 380, end: 780, step: 1, count: 401 });
   assert.deepEqual(dispData.meta.grid, GRID);
   assert.equal(cmfData.sets.length, 6);
@@ -31,8 +31,11 @@ test('数据集网格与结构完整性：401 点 380–780 nm 1 nm，6 套 CMF 
     assert.equal(SET[id].y.length, 401);
     assert.equal(SET[id].z.length, 401);
   }
-  assert.equal(dispData.displays.length, 8);
-  for (const id of ['sony-hx3110', 'cinity-x-led', 'crt', 'wled', 'rgb-oled', 'woled', 'qd-oled', 'rgb-laser']) {
+  assert.equal(dispData.displays.length, 10);
+  for (const id of [
+    'sony-hx3110', 'cinity-x-led', 'asus-pg32ucdm', 'christie-cp4455',
+    'crt', 'wled', 'rgb-oled', 'woled', 'qd-oled', 'rgb-laser'
+  ]) {
     assert.ok(DISP[id], `missing display ${id}`);
     assert.equal(DISP[id].r.length, 401);
     assert.equal(DISP[id].g.length, 401);
@@ -358,4 +361,42 @@ test('色度学一致性复核：各观察者自身黑体轨迹测 6500 K 黑体
   const sRef = ColourModels.sucs(mc.ref.xyzD65);
   near(sRef[0], 0, 0.05, 'sUCS ref a ≈ 0');
   near(sRef[2], 0, 0.05, 'sUCS ref b ≈ 0');
+});
+
+test('新增实测显示基材（ASUS PG32UCDM 与 Christie CP4455-RGB）：峰值波长、非负性与窄带 OMF', () => {
+  function peakWl(arr) {
+    let bestI = 0;
+    for (let i = 1; i < arr.length; i++) {
+      if (arr[i] > arr[bestI]) bestI = i;
+    }
+    return GRID.start + bestI * GRID.step;
+  }
+
+  const pg = DISP['asus-pg32ucdm'];
+  assert.equal(pg.kind, 'measured');
+  assert.equal(peakWl(pg.r), 638, 'PG32UCDM R peak');
+  assert.equal(peakWl(pg.g), 532, 'PG32UCDM G peak');
+  assert.equal(peakWl(pg.b), 452, 'PG32UCDM B peak');
+  assert.ok(Math.min(...pg.r, ...pg.g, ...pg.b) >= 0, 'PG32UCDM non-negative');
+
+  const cp = DISP['christie-cp4455'];
+  assert.equal(cp.kind, 'measured');
+  assert.equal(peakWl(cp.r), 636, 'CP4455 R peak');
+  assert.equal(peakWl(cp.g), 532, 'CP4455 G peak');
+  assert.equal(peakWl(cp.b), 459, 'CP4455 B peak');
+  assert.ok(Math.min(...cp.r, ...cp.g, ...cp.b) >= 0, 'CP4455 non-negative');
+
+  // 窄带 RGB 激光（CP4455）对比双层 LCD（HX3110）在 1931→2015 2° 下应产生显著 OMF
+  const hx = DISP['sony-hx3110'];
+  const omf = CmfMath.evaluate({
+    a: [hx.r, hx.g, hx.b],
+    b: [cp.r, cp.g, cp.b],
+    cal: SET['cie1931-2'],
+    obs: SET['cie2015-2'],
+    target: [0.3127, 0.3290],
+    d65Spd: D65,
+    step: GRID.step,
+    planck: PLANCK,
+  });
+  assert.ok(omf.de00 > 1.0, `HX3110 vs CP4455 OMF ΔE2000 应显著 (>1.0)，实际 ${omf.de00.toFixed(3)}`);
 });
