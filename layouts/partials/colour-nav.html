@@ -8,7 +8,6 @@
 {{ $inSpaces := false }}
 {{ $inTools := hasPrefix $current (printf "%stools/" $prefix) }}
 {{ $inResearch := hasPrefix $current (printf "%sresearch/" $prefix) }}
-{{ $inModels := hasPrefix $current (printf "%smodels/" $prefix) }}
 {{ $catIndex := site.GetPage (printf "%scat" $prefix) }}
 {{ $inCat := and $catIndex (or (eq $current $catIndex.RelPermalink) (hasPrefix $current $catIndex.RelPermalink)) }}
 {{/* 各模块条目数：与下面实际渲染的链接数一一对应，供折叠时显示 */}}
@@ -40,11 +39,6 @@
   {{ if site.GetPage (printf "%scat/basis" $prefix) }}{{ $catCount = add $catCount 1 }}{{ end }}
   {{ range hugo.Data.cat }}{{ if site.GetPage (printf "%scat/%s" $prefix .slug) }}{{ $catCount = add $catCount 1 }}{{ end }}{{ end }}
 {{ end }}
-{{ $modelsCount := 0 }}
-{{ if hugo.Data.models }}
-  {{ with site.GetPage (printf "%smodels" $prefix) }}{{ $modelsCount = add $modelsCount 1 }}{{ end }}
-  {{ range hugo.Data.models }}{{ if site.GetPage (printf "%smodels/%s" $prefix .slug) }}{{ $modelsCount = add $modelsCount 1 }}{{ end }}{{ end }}
-{{ end }}
 {{ range hugo.Data.colourspaces }}
   {{ $items := slice }}
   {{ range .items }}
@@ -62,7 +56,6 @@
 {{ if $inTools }}{{ $hereSection = cond $en "Tools" "工具" }}
 {{ else if $inResearch }}{{ $hereSection = cond $en "Research" "研究" }}
 {{ else if $inCat }}{{ $hereSection = cond $en "Transforms" "色适应" }}
-{{ else if $inModels }}{{ $hereSection = cond $en "Models" "色彩模型" }}
 {{ else if $inSpaces }}{{ $hereSection = cond $en "Colour spaces" "色彩空间" }}{{ end }}
 {{/* 模块首页（标题与模块名相同）不重复写「工具 / 工具」 */}}
 {{ if eq $hereSection .ctx.Title }}{{ $hereSection = "" }}{{ end }}
@@ -182,49 +175,6 @@
         </details>
         {{ end }}
       </div>
-
-      {{/* ---- 色彩模型：已写好的做链接，规划中的收进「规划中」折叠组 ---- */}}
-      {{ with hugo.Data.models }}
-      <details class="c-nav-mod c-nav-mod--fold{{ if $inModels }} is-here{{ end }}"{{ if $inModels }} open{{ end }}>
-        <summary>
-          <span class="c-nav-mod-title">{{ cond $en "Colour models" "色彩模型" }}</span>
-          <span class="c-nav-count">{{ $modelsCount }}</span>
-        </summary>
-        <ul>
-          {{ with site.GetPage (printf "%smodels" $prefix) }}
-          <li><a href="{{ .RelPermalink }}"{{ if eq .RelPermalink $current }} class="is-current" aria-current="page"{{ end }}>{{ cond $en "Overview" "概览" }}</a></li>
-          {{ end }}
-          {{ range hugo.Data.modelGroups }}
-          {{ $group := . }}
-          {{ $shown := false }}
-          {{ range where hugo.Data.models "group" $group.key }}
-          {{ with site.GetPage (printf "%smodels/%s" $prefix .slug) }}
-          {{ if not $shown }}<li class="c-nav-sub">{{ cond $en $group.en $group.zh }}</li>{{ $shown = true }}{{ end }}
-          <li><a href="{{ .RelPermalink }}"{{ if eq .RelPermalink $current }} class="is-current" aria-current="page"{{ end }}>{{ .Title }}</a></li>
-          {{ end }}
-          {{ end }}
-          {{ end }}
-        </ul>
-        {{ $planned := 0 }}
-        {{ range hugo.Data.models }}{{ if not (site.GetPage (printf "%smodels/%s" $prefix .slug)) }}{{ $planned = add $planned 1 }}{{ end }}{{ end }}
-        {{ if $planned }}
-        <details class="c-nav-sec">
-          <summary>
-            <span class="c-nav-sec-title">{{ cond $en "Planned" "规划中" }}</span>
-            <span class="c-nav-count">{{ $planned }}</span>
-          </summary>
-          <ul>
-            {{ range hugo.Data.models }}
-            {{ if not (site.GetPage (printf "%smodels/%s" $prefix .slug)) }}
-            <li><span class="is-pending">{{ cond $en .en .zh }}</span></li>
-            {{ end }}
-            {{ end }}
-          </ul>
-        </details>
-        {{ end }}
-      </details>
-      {{ end }}
-
     </div>
   </details>
   <script>

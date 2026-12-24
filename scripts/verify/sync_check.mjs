@@ -384,109 +384,13 @@ expect('各 CAT 页 front matter 的 M 与内核一致', matrixBad.length === 0,
 expect('各 CAT 页 front matter 的 M⁻¹ 与内核求逆一致', inverseBad.length === 0, inverseBad.join(', '));
 
 // ---------------------------------------------------------------------------
-// 3. 色彩模型：data/models.yaml、页面与内核三处一致
+// 3. 已归档的板块不应再进入站点
 // ---------------------------------------------------------------------------
-const hasModels = exists('data/models.yaml') && exists('content/models');
-if (hasModels) {
-const modelYaml = read('data/models.yaml');
-const modelSlugs = [...modelYaml.matchAll(/^-\s+slug:\s*([a-z0-9-]+)\s*$/gm)].map((m) => m[1]);
-const modelStatus = {};
-const modelCoords = {};
-{
-  let cur = null;
-  for (const line of modelYaml.split('\n')) {
-    let m = line.match(/^-\s+slug:\s*([a-z0-9-]+)\s*$/);
-    if (m) { cur = m[1]; continue; }
-    m = line.match(/^\s+status:\s*([a-z]+)\s*$/);
-    if (m && cur) modelStatus[cur] = m[1];
-    m = line.match(/^\s+volCoord:\s*([a-z0-9-]+)\s*$/);
-    if (m && cur) modelCoords[cur] = m[1];
-  }
+for (const dir of ['content/models', 'content/en/models']) {
+  expect(`归档目录未挂载：${dir}`, !exists(dir));
 }
-var modelDirs = dirs('content/models');
-var modelEnDirs = dirs('content/en/models');
-const expectModels = 16;
-expect('data/models.yaml 条目 = 中文模型页', modelSlugs.length === modelDirs.length && modelSlugs.every((s) => modelDirs.includes(s)),
-  `${modelSlugs.length} 条 vs ${modelDirs.length} 页`);
-expect(`中文模型页数量 = ${expectModels}`, modelDirs.length === expectModels, String(modelDirs.length));
-expect('中英模型页一一对应', modelDirs.length === modelEnDirs.length && modelDirs.every((s) => modelEnDirs.includes(s)),
-  `zh=${modelDirs.join(',')} en=${modelEnDirs.join(',')}`);
-const modelRefBad = modelEnDirs.filter((s) => {
-  const t = fm(`content/en/models/${s}/index.md`);
-  const m = t.match(/^ref\s*=\s*"([^"]+)"/m);
-  return !m || m[1] !== s || !modelDirs.includes(s);
-});
-expect('英文模型页 ref 指向对应中文页', modelRefBad.length === 0, modelRefBad.join(', '));
-
-/* status 必须与页面存在与否一致：没写的不能标 done，写完的不能留 planned */
-const statusBad = modelSlugs.filter((s) => {
-  const has = modelDirs.includes(s) && modelEnDirs.includes(s);
-  return modelStatus[s] !== (has ? 'done' : 'planned');
-});
-expect('模型 status 与页面完成度一致', statusBad.length === 0, statusBad.join(', '));
-
-/* 单模型页挂载的组件必须已在 models-viz.js 中实现 */
-const vizJs = read('assets/js/models-viz.js');
-const vizKinds = new Set([...vizJs.matchAll(/kind === '([a-z]+)'/g)].map((m) => m[1]));
-const vizBad = [];
-for (const s of modelSlugs) {
-  const m = modelYaml.match(new RegExp('^-\\s+slug:\\s*' + s + '\\s*$[\\s\\S]*?^\\s+viz:\\s*\\[([^\\]]*)\\]', 'm'));
-  if (!m) { vizBad.push(`${s}: 缺 viz`); continue; }
-  const kinds = m[1].split(',').map((x) => x.trim().replace(/"/g, '')).filter(Boolean);
-  kinds.forEach((k) => { if (!vizKinds.has(k)) vizBad.push(`${s}: ${k}`); });
-}
-expect('各模型页挂载的组件都已实现', vizBad.length === 0, vizBad.join(', '));
-
-/* 工具直达链接：只校验声明的色体积坐标 */
-const coordOptions = new Set([...vol.matchAll(/<option value="([a-z0-9]+)"/g)].map((m) => m[1]));
-const coordBad = Object.entries(modelCoords).filter(([, coord]) => !coordOptions.has(coord)).map(([slug, coord]) => `${slug}: ${coord}`);
-expect('模型声明的色体积坐标均存在', coordBad.length === 0, coordBad.join(', '));
-
-/* 正文里的数字锚点：由内核复算，与页面文案逐个对照 */
-const CM = require(path.join(root, 'assets/js/colour-models.js'));
-const Aces = require(path.join(root, 'assets/js/lib/aces-jmh.js'));
-const srgbM = fmJson('primaries-srgb-rec709', 'matrix').flat();
-const srgbW = fmJson('primaries-srgb-rec709', 'whitePoint');
-const srgbPrim = fmJson('primaries-srgb-rec709', 'primaries');
-const D65 = [srgbW[0] / srgbW[1], 1, (1 - srgbW[0] - srgbW[1]) / srgbW[1]];
-const mul3v = (A, v) => [A[0] * v[0] + A[1] * v[1] + A[2] * v[2],
-                         A[3] * v[0] + A[4] * v[1] + A[5] * v[2],
-                         A[6] * v[0] + A[7] * v[1] + A[8] * v[2]];
-const red = mul3v(srgbM, [1, 0, 0]);
-const grey18 = mul3v(srgbM, [0.18, 0.18, 0.18]);
-const closeStr = (got, want, tol) => Math.abs(got - want) <= (tol === undefined ? 5e-4 : tol);
-const numBad = [];
-function claim(label, got, pageSlug, needle, tol) {
-  const text = read(`content/models/${pageSlug}/index.md`) + read(`content/en/models/${pageSlug}/index.md`);
-  if (!text.includes(needle)) numBad.push(`${label}: 页面缺 ${needle}`);
-  if (!closeStr(got, parseFloat(needle), tol)) numBad.push(`${label}: 内核 ${got.toFixed(5)} ≠ 文案 ${needle}`);
-}
-const labGrey = CM.lab(grey18, D65)[1];
-claim('Lab 0.18 灰 L*', labGrey, 'lab', '49.50', 0.005);
-claim('Oklab 0.18 灰 L', CM.oklab(grey18)[1], 'oklab', '0.5646', 5e-5);
-claim('Luv sRGB 红 u*', CM.luv(red, D65)[0], 'luv', '175.01', 0.005);
-claim('IPT sRGB 红 P', CM.ipt(red)[0], 'ipt', '0.6209', 5e-5);
-const cam02Red = CM.cam02Forward(red.map((v) => v * 100), D65.map((v) => v * 100),
-  { La: 20, Yb: 20, F: 1, c: 0.69, Nc: 1 });
-claim('CAM02 红 a′', cam02Red.ap, 'cam02', '42.0278', 5e-5);
-const cam16Red = CM.cam16Forward(red.map((v) => v * 100), D65.map((v) => v * 100),
-  { La: 20, Yb: 20, F: 1, c: 0.69, Nc: 1, Nc16: 1 });
-claim('CAM16 红 a′', cam16Red.ap, 'cam16', '44.3760', 5e-5);
-const jzRed = CM.jzazbz(red, 100);
-claim('JzAzBz 红 Jz', jzRed[1], 'jzazbz', '0.0990', 5e-5);
-claim('JzAzBz 白 Jz', CM.jzazbz(D65, 100)[1], 'jzazbz', '0.1672', 5e-5);
-const zc = CM.zcamForward(red.map((v) => v * 100), D65.map((v) => v * 100),
-  { La: 20, Yb: 20, F: 1, Fs: 0.69 });
-claim('ZCAM 红 Jz', zc.Jz, 'zcam', '51.1973', 5e-5);
-const jmhP = Aces.init(srgbPrim, srgbW);
-claim('JMh 0.18 灰 J', Aces.xyzToJMh(grey18, jmhP)[0], 'jmh', '44.9386', 5e-5);
-expect('模型页正文数值锚点与内核一致', numBad.length === 0, numBad.slice(0, 4).join(' | '));
 
 // ---------------------------------------------------------------------------
-} else {
-  console.log('  – 跳过色彩模型检查：公开分支无模型板块');
-}
-
 // 4. SMPTE：页面统计必须来自 meta.json
 // ---------------------------------------------------------------------------
 const meta = readJSON('static/smpte/data/meta.json');
@@ -753,55 +657,8 @@ if (builtDir) {
   const builtPagefind = JSON.parse(fs.readFileSync(path.join(builtRoot, 'smpte/pagefind/pagefind-entry.json'), 'utf8'));
   expect('构建产物里的 Pagefind 页数与 meta 一致', builtPagefind.languages?.en?.page_count === meta.versions);
 
-  /* 色彩模型：总览页四个组件都挂上，单模型页中英都生成（公开分支无模型时跳过） */
-  const modelsIndexPath = path.join(builtRoot, 'models/index.html');
-  if (fs.existsSync(modelsIndexPath)) {
-    const modelsIndexHtml = fs.readFileSync(modelsIndexPath, 'utf8');
-    const mounted = new Set([...modelsIndexHtml.matchAll(/data-models-viz=(?:"?)([a-z]+)/g)].map((m) => m[1]));
-    expect('总览页挂载四个交互组件',
-      ['gradient', 'munsell', 'hdr', 'cam'].every((k) => mounted.has(k)), [...mounted].join(','));
-    expect('总览页注入 sRGB 数据与 Munsell 资源地址',
-      modelsIndexHtml.includes('"srgb"') && modelsIndexHtml.includes('"munsellUrl"'));
-    expect('总览页不再内联 Munsell 点集', !/"munsell"\s*:\s*\{\s*"points"/.test(modelsIndexHtml));
-
-    /* P1-A：Munsell 点集是唯一的指纹资源，中英与索引/详情共用同一个 URL */
-    const munsellPoints = JSON.parse(fs.readFileSync(path.join(root, 'data/munsellRenotation.json'), 'utf8')).points;
-    const modelPages = [modelsIndexPath, ...(modelDirs || []).map((s) => path.join(builtRoot, 'models', s, 'index.html')),
-      ...(modelEnDirs || []).map((s) => path.join(builtRoot, 'en/models', s, 'index.html'))]
-      .filter((f) => fs.existsSync(f));
-    const urls = new Set();
-    const inlinePoints = [];
-    for (const f of modelPages) {
-      const html = fs.readFileSync(f, 'utf8');
-      const json = (html.match(/id=models-viz-data>([\s\S]*?)<\/script>/) || [])[1] || '{}';
-      let data;
-      try { data = JSON.parse(json); } catch { data = {}; }
-      if (data.munsellUrl) urls.add(data.munsellUrl);
-      if (data.munsell) inlinePoints.push(path.relative(builtRoot, f));
-    }
-    expect('模型页内联 Munsell 点集为零', inlinePoints.length === 0, inlinePoints.slice(0, 3).join(', '));
-    expect('中英全部模型页共用唯一的 Munsell URL', urls.size === 1 && modelPages.length > 0,
-      `${urls.size} 个 URL / ${modelPages.length} 个页面`);
-    if (urls.size === 1) {
-      const url = [...urls][0];
-      const assetPath = path.join(builtRoot, url.replace(/^\//, ''));
-      expect('Munsell 资源已产出（静态站 200）', fs.existsSync(assetPath), url);
-      if (fs.existsSync(assetPath)) {
-        const payload = JSON.parse(fs.readFileSync(assetPath, 'utf8'));
-        expect('Munsell 资源逐点等于源表',
-          JSON.stringify(payload.points) === JSON.stringify(munsellPoints),
-          `${payload.points ? payload.points.length : 'missing'} vs ${munsellPoints.length}`);
-        expect('Munsell 资源文件名带指纹', /\.[0-9a-f]{16,}\.json$/.test(url), url);
-      }
-    }
-    for (const s of (modelDirs || [])) {
-      expect(`模型页已生成：${s}`, fs.existsSync(path.join(builtRoot, 'models', s, 'index.html')));
-    }
-    for (const s of (modelEnDirs || [])) {
-      expect(`英文模型页已生成：${s}`, fs.existsSync(path.join(builtRoot, 'en/models', s, 'index.html')));
-    }
-  } else {
-    console.log('  – 跳过构建产物模型页检查：公开分支无模型板块');
+  for (const dir of ['models', 'en/models']) {
+    expect(`构建产物无归档目录：${dir}`, !fs.existsSync(path.join(builtRoot, dir)));
   }
   for (const s of zh) expect(`中文页已生成：${s}`, fs.existsSync(path.join(builtRoot, 'colour', s, 'index.html')));
   for (const s of en) expect(`英文页已生成：${s}`, fs.existsSync(path.join(builtRoot, 'en/colour', s, 'index.html')));

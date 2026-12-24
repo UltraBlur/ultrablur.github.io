@@ -42,9 +42,6 @@ run transform-codegen assets/js/lib/transform-codegen.js assets/js/lib/transfer-
 run pointer-gamut     data/pointerGamut.json assets/js/lib/geom2d.js
 run compare-uv        data/pointerGamut.json assets/js/colour-models.js assets/js/lib/geom2d.js
 run colour-appearance assets/js/colour-models.js
-run models-munsell data/munsellRenotation.json assets/js/lib/munsell.js
-run model-walk-example assets/js/models-viz.js assets/js/colour-models.js
-run models-viz-data  assets/js/models-viz.js data/munsellRenotation.json
 run models-expansion assets/js/colour-models.js
 run aces-jmh          assets/js/lib/aces-jmh.js
 run colour-polar      assets/js/colour-polar.js assets/js/lib/aces-jmh.js

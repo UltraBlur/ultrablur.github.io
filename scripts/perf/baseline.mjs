@@ -28,7 +28,8 @@ const outDir = path.resolve(arg('--out', '.tmp/perf/baseline'));
 const runs = Number(arg('--runs', '5'));
 const readyTimeout = Number(arg('--ready-timeout-ms', '25000'));
 const only = (arg('--only', '') || '').split(',').filter(Boolean);
-const want = (id) => only.length === 0 || only.includes(id);
+// 旧版页面仅在显式指定 --only 时测量。
+const want = (id) => only.length ? only.includes(id) : !id.startsWith('models-');
 if (!baseUrl) { console.error('需要 --url'); process.exit(2); }
 
 if (!Number.isInteger(runs) || runs < 1 || !Number.isFinite(readyTimeout) || readyTimeout <= 0) {
